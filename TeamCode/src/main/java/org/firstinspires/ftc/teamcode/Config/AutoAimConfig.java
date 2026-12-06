@@ -1,0 +1,40 @@
+package org.firstinspires.ftc.teamcode.Config;
+
+import com.bylazar.configurables.annotations.Configurable;
+
+@Configurable
+public class AutoAimConfig {
+
+    // Heading lock (Pedro Controller.pid), error in radians
+    public static double headingKP = 1.5;
+    public static double headingKD = 0.05;
+
+    // "AIMED" when |tx - txOffset| below this
+    public static double toleranceDeg = 2.0;
+
+    // Camera / shooter not centered on robot -> shift aim point
+    public static double txOffsetDeg = 0.0;
+
+    // Flip if the robot turns away from the target
+    public static boolean invertTx = false;
+
+    // false = shooter runs at fixed fallbackRPM (testing aim only)
+    public static boolean autoRPMEnabled = false;
+
+    // Shooter RPM vs horizontal distance (cm). Fill with measured values.
+    public static double d1 = 100, rpm1 = 1000;
+    public static double d2 = 150, rpm2 = 1100;
+    public static double d3 = 200, rpm3 = 1200;
+    public static double d4 = 250, rpm4 = 1300;
+    public static double d5 = 300, rpm5 = 1400;
+
+    public static double minRPM = 800;
+    public static double maxRPM = 2000;
+    public static double fallbackRPM = 1200;
+
+    // Both wheels within this percent of target RPM counts as "at speed"
+    public static double rpmTolerancePercent = 3.0;
+
+    // Rumble length when the shooter reaches speed
+    public static int atSpeedRumbleMs = 250;
+}

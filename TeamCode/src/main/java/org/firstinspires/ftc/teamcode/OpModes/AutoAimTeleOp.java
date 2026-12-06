@@ -7,6 +7,7 @@ import com.pedropathing.controllers.PIDController;
 import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.follower.ManualDrive;
+import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -45,6 +46,11 @@ public class AutoAimTeleOp extends OpMode {
             new PIDController(AutoAimConfig.headingKP, 0, AutoAimConfig.headingKD);
     private Double targetHeading = null; // radians, field frame
 
+    // CELL position in odometry coordinates (inches)
+    private Double hiveX = null, hiveY = null;
+    private boolean hiveFromCamera = false;
+    private String aimSource = "-";
+
     private calculateShootPower rpmCurve;
     private String rpmCurveKey = "";
 
@@ -73,6 +79,20 @@ public class AutoAimTeleOp extends OpMode {
         telemetry.addLine("D-pad left = RED, right = BLUE");
         telemetry.addData("Alliance", alliance);
         telemetry.update();
+    }
+
+    @Override
+    public void start() {
+        if (AutoAimConfig.useFieldStart) {
+            follower.setPose(new Pose(
+                    AutoAimConfig.startX,
+                    AutoAimConfig.startY,
+                    Math.toRadians(AutoAimConfig.startHeadingDeg)));
+            boolean red = alliance == HiveColor.RED;
+            hiveX = red ? AutoAimConfig.redHiveX : AutoAimConfig.blueHiveX;
+            hiveY = red ? AutoAimConfig.redHiveY : AutoAimConfig.blueHiveY;
+            hiveFromCamera = false;
+        }
     }
 
     @Override
@@ -115,11 +135,38 @@ public class AutoAimTeleOp extends OpMode {
         double strafe = gp.left_stick_x;
         double turn = gp.right_stick_x;
 
+        Pose pose = follower.pose();
+
+        // Remember where the CELL is in odometry coordinates
+        if (target != null) {
+            double dIn = target.distanceCm / 2.54 + AutoAimConfig.cameraForwardIn;
+            double dir = pose.heading() - Math.toRadians(txDeg);
+            double seenX = pose.x() + dIn * Math.cos(dir);
+            double seenY = pose.y() + dIn * Math.sin(dir);
+            if (hiveX == null || !hiveFromCamera) {
+                hiveX = seenX;
+                hiveY = seenY;
+                hiveFromCamera = true;
+            } else {
+                double a = AutoAimConfig.hiveBlend;
+                hiveX += a * (seenX - hiveX);
+                hiveY += a * (seenY - hiveY);
+            }
+        }
+
+        aimSource = "-";
         if (aiming) {
-            // Convert the camera angle into a field heading once per frame,
-            // then let Pedro hold that heading on Pinpoint (fast, smooth).
             if (target != null) {
-                targetHeading = follower.pose().heading() - Math.toRadians(txDeg);
+                // Camera sees it: precise aim from tx
+                targetHeading = pose.heading() - Math.toRadians(txDeg);
+                aimSource = "camera";
+            } else if (AutoAimConfig.odometryFallback && hiveX != null) {
+                // Camera lost it: aim at the saved point using Pinpoint,
+                // keeps tracking while driving
+                targetHeading = Math.atan2(hiveY - pose.y(), hiveX - pose.x());
+                aimSource = hiveFromCamera ? "odometry" : "field";
+            } else if (targetHeading != null) {
+                aimSource = "hold";
             }
         } else if (targetHeading != null) {
             targetHeading = null;
@@ -206,6 +253,10 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("tx", txDeg);
         panelsTelemetry.addData("ty", target == null ? 0 : target.tyDeg);
         panelsTelemetry.addData("Distance cm", target == null ? -1 : target.distanceCm);
+        panelsTelemetry.addData("Aim source", aimSource);
+        panelsTelemetry.addData("Robot x/y", String.format("%.1f, %.1f", pose.x(), pose.y()));
+        panelsTelemetry.addData("Hive x/y", hiveX == null ? "unknown"
+                : String.format("%.1f, %.1f", hiveX, hiveY));
         panelsTelemetry.addData("Heading deg", Math.toDegrees(follower.pose().heading()));
         panelsTelemetry.addData("Target heading deg",
                 targetHeading == null ? "-" : String.format("%.1f", Math.toDegrees(targetHeading)));

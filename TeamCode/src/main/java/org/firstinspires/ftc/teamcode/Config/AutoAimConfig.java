@@ -24,6 +24,27 @@ public class AutoAimConfig {
     // Flip if the robot turns away from the target
     public static boolean invertTx = false;
 
+    // ---------- Odometry fallback (Pedro / Pinpoint, inches) ----------
+    // When the camera sees the CELL, its position is saved in odometry
+    // coordinates. When the camera loses it, the robot aims at that point.
+    public static boolean odometryFallback = true;
+
+    // How much each new camera sighting moves the saved point (0..1)
+    public static double hiveBlend = 0.3;
+
+    // Camera distance in front of robot center, inches
+    public static double cameraForwardIn = 0.0;
+
+    // Optional: known start pose so the robot can aim at the HIVE
+    // before it ever saw a tag. Frame: origin at the field corner on the
+    // red/audience side, +x to the right as seen from the audience,
+    // +y away from the audience. HIVE structure is at field center.
+    public static boolean useFieldStart = false;
+    public static double startX = 0, startY = 0, startHeadingDeg = 0;
+    // Manual §9.6: HIVE centers 25.5" apart, red on the left
+    public static double redHiveX = 59.25, redHiveY = 72;
+    public static double blueHiveX = 84.75, blueHiveY = 72;
+
     // false = shooter runs at fixed fallbackRPM (testing aim only)
     public static boolean autoRPMEnabled = false;
 

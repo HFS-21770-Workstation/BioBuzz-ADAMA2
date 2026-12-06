@@ -24,26 +24,36 @@ public class AutoAimConfig {
     // Flip if the robot turns away from the target
     public static boolean invertTx = false;
 
-    // ---------- Odometry fallback (Pedro / Pinpoint, inches) ----------
-    // When the camera sees the CELL, its position is saved in odometry
-    // coordinates. When the camera loses it, the robot aims at that point.
-    public static boolean odometryFallback = true;
+    // ---------- Field model (Pedro field coordinates, inches) ----------
+    // Manual §9.6 / Fig 9-10, 9-17: HIVE structure at field center,
+    // HIVE centers 25.5" apart (red left as seen from the audience),
+    // each CELL's tag cluster ~13.4" from the pivot (same in both tip states).
+    // Check on the Panels Field tab against the BIOBUZZ image; if the drawn
+    // cells are mirrored/rotated vs the picture, fix these numbers.
+    public static double redHiveX = 59.25;
+    public static double blueHiveX = 84.75;
+    public static double hivePivotY = 72;
+    public static double cellOffsetIn = 13.4;
+    public static boolean audienceIsLowY = true;
 
-    // How much each new camera sighting moves the saved point (0..1)
-    public static double hiveBlend = 0.3;
+    // Start pose. HEADING MUST BE CORRECT (the camera only fixes x/y).
+    // x/y can be rough: the first camera sighting snaps them into place.
+    public static double startX = 72, startY = 24, startHeadingDeg = 90;
 
+    // ---------- Relocalization: camera corrects Pedro's x/y ----------
+    public static boolean relocalize = true;
+    // How much each sighting pulls the pose (0..1); first sighting = full snap
+    public static double relocBlend = 0.3;
+    public static int relocMinTags = 1;
+    public static double relocMaxDistIn = 110;
+    // Skip corrections while moving/turning fast (camera frame is ~30-50ms old)
+    public static double relocMaxTurnDegPerSec = 90;
+    public static double relocMaxSpeedInPerSec = 40;
     // Camera distance in front of robot center, inches
     public static double cameraForwardIn = 0.0;
 
-    // Optional: known start pose so the robot can aim at the HIVE
-    // before it ever saw a tag. Frame: origin at the field corner on the
-    // red/audience side, +x to the right as seen from the audience,
-    // +y away from the audience. HIVE structure is at field center.
-    public static boolean useFieldStart = false;
-    public static double startX = 0, startY = 0, startHeadingDeg = 0;
-    // Manual §9.6: HIVE centers 25.5" apart, red on the left
-    public static double redHiveX = 59.25, redHiveY = 72;
-    public static double blueHiveX = 84.75, blueHiveY = 72;
+    // When the camera loses the CELL, aim at its field position via Pinpoint
+    public static boolean odometryFallback = true;
 
     // false = shooter runs at fixed fallbackRPM (testing aim only)
     public static boolean autoRPMEnabled = false;

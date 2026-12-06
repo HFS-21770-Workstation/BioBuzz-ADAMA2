@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.OpModes;
 
+import com.bylazar.field.FieldManager;
+import com.bylazar.field.PanelsField;
 import com.bylazar.gamepad.PanelsGamepad;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
@@ -8,6 +10,7 @@ import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.follower.ManualDrive;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -38,6 +41,7 @@ public class AutoAimTeleOp extends OpMode {
     private Shooter shooter;
     private AprilTagSystem aprilTag;
     private TelemetryManager panelsTelemetry;
+    private FieldManager field;
 
     private HiveColor alliance = HiveColor.RED;
     private CellChoice cellChoice = CellChoice.AUTO;
@@ -46,10 +50,14 @@ public class AutoAimTeleOp extends OpMode {
             new PIDController(AutoAimConfig.headingKP, 0, AutoAimConfig.headingKD);
     private Double targetHeading = null; // radians, field frame
 
-    // CELL position in odometry coordinates (inches)
-    private Double hiveX = null, hiveY = null;
-    private boolean hiveFromCamera = false;
+    // Field point we aim at when the camera can't see (inches, Pedro field coords)
+    private double aimX, aimY;
+    private boolean lastCellAudience = true;
+    private boolean seenCell = false;
+    private boolean firstFix = true;
+    private boolean relocalizedThisLoop = false;
     private String aimSource = "-";
+    private Double desiredHeading = null; // radians, where auto-aim wants to point
 
     private calculateShootPower rpmCurve;
     private String rpmCurveKey = "";
@@ -69,6 +77,9 @@ public class AutoAimTeleOp extends OpMode {
         shooter = new Shooter(hardwareMap);
         aprilTag = new AprilTagSystem(hardwareMap);
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
+
+        field = PanelsField.INSTANCE.getField();
+        field.setOffsets(PanelsField.INSTANCE.getPresets().getPEDRO_PATHING());
     }
 
     @Override
@@ -83,16 +94,24 @@ public class AutoAimTeleOp extends OpMode {
 
     @Override
     public void start() {
-        if (AutoAimConfig.useFieldStart) {
-            follower.setPose(new Pose(
-                    AutoAimConfig.startX,
-                    AutoAimConfig.startY,
-                    Math.toRadians(AutoAimConfig.startHeadingDeg)));
-            boolean red = alliance == HiveColor.RED;
-            hiveX = red ? AutoAimConfig.redHiveX : AutoAimConfig.blueHiveX;
-            hiveY = red ? AutoAimConfig.redHiveY : AutoAimConfig.blueHiveY;
-            hiveFromCamera = false;
-        }
+        follower.setPose(new Pose(
+                AutoAimConfig.startX,
+                AutoAimConfig.startY,
+                Math.toRadians(AutoAimConfig.startHeadingDeg)));
+        // Until a CELL is seen, aim at our HIVE's pivot
+        aimX = hiveX(alliance);
+        aimY = AutoAimConfig.hivePivotY;
+        firstFix = true;
+    }
+
+    private static double hiveX(HiveColor c) {
+        return c == HiveColor.RED ? AutoAimConfig.redHiveX : AutoAimConfig.blueHiveX;
+    }
+
+    private static double cellY(boolean audienceSide) {
+        double low = AutoAimConfig.hivePivotY - AutoAimConfig.cellOffsetIn;
+        double high = AutoAimConfig.hivePivotY + AutoAimConfig.cellOffsetIn;
+        return (audienceSide == AutoAimConfig.audienceIsLowY) ? low : high;
     }
 
     @Override
@@ -135,23 +154,52 @@ public class AutoAimTeleOp extends OpMode {
         double strafe = gp.left_stick_x;
         double turn = gp.right_stick_x;
 
+        // Aim offset in field terms (same sign convention as txDeg above)
+        double offsetRad = Math.toRadians(
+                AutoAimConfig.invertTx ? -AutoAimConfig.txOffsetDeg : AutoAimConfig.txOffsetDeg);
+
+        // ---------- Relocalization: camera corrects Pedro x/y ----------
+        relocalizedThisLoop = false;
+        if (target != null) {
+            double cellX = hiveX(alliance);
+            double cellY = cellY(target.audienceSide);
+            aimX = cellX;
+            aimY = cellY;
+            lastCellAudience = target.audienceSide;
+            seenCell = true;
+
+            double dIn = target.distanceCm / 2.54 + AutoAimConfig.cameraForwardIn;
+            Velocity v = follower.velocity();
+            boolean steady = Math.abs(Math.toDegrees(v.omega)) <= AutoAimConfig.relocMaxTurnDegPerSec
+                    && Math.hypot(v.vx, v.vy) <= AutoAimConfig.relocMaxSpeedInPerSec;
+            if (AutoAimConfig.relocalize
+                    && (steady || firstFix)
+                    && target.tagCount >= AutoAimConfig.relocMinTags
+                    && dIn <= AutoAimConfig.relocMaxDistIn) {
+                Pose p = follower.pose();
+                // Direction from robot to CELL (true bearing, no aim offset)
+                double bearing = p.heading() - Math.toRadians(txDeg) - offsetRad;
+                double estX = cellX - dIn * Math.cos(bearing);
+                double estY = cellY - dIn * Math.sin(bearing);
+                double a = firstFix ? 1.0 : AutoAimConfig.relocBlend;
+                follower.setPose(new Pose(
+                        p.x() + a * (estX - p.x()),
+                        p.y() + a * (estY - p.y()),
+                        p.heading()));
+                firstFix = false;
+                relocalizedThisLoop = true;
+            }
+        }
+
         Pose pose = follower.pose();
 
-        // Remember where the CELL is in odometry coordinates
+        // Heading the robot would aim at right now (shown even without RB)
         if (target != null) {
-            double dIn = target.distanceCm / 2.54 + AutoAimConfig.cameraForwardIn;
-            double dir = pose.heading() - Math.toRadians(txDeg);
-            double seenX = pose.x() + dIn * Math.cos(dir);
-            double seenY = pose.y() + dIn * Math.sin(dir);
-            if (hiveX == null || !hiveFromCamera) {
-                hiveX = seenX;
-                hiveY = seenY;
-                hiveFromCamera = true;
-            } else {
-                double a = AutoAimConfig.hiveBlend;
-                hiveX += a * (seenX - hiveX);
-                hiveY += a * (seenY - hiveY);
-            }
+            desiredHeading = pose.heading() - Math.toRadians(txDeg);
+        } else if (AutoAimConfig.odometryFallback) {
+            desiredHeading = Math.atan2(aimY - pose.y(), aimX - pose.x()) + offsetRad;
+        } else {
+            desiredHeading = null;
         }
 
         aimSource = "-";
@@ -160,11 +208,11 @@ public class AutoAimTeleOp extends OpMode {
                 // Camera sees it: precise aim from tx
                 targetHeading = pose.heading() - Math.toRadians(txDeg);
                 aimSource = "camera";
-            } else if (AutoAimConfig.odometryFallback && hiveX != null) {
-                // Camera lost it: aim at the saved point using Pinpoint,
+            } else if (AutoAimConfig.odometryFallback) {
+                // Camera lost it: aim at the CELL's field position via Pinpoint,
                 // keeps tracking while driving
-                targetHeading = Math.atan2(hiveY - pose.y(), hiveX - pose.x());
-                aimSource = hiveFromCamera ? "odometry" : "field";
+                targetHeading = desiredHeading;
+                aimSource = seenCell ? "odometry" : "field";
             } else if (targetHeading != null) {
                 aimSource = "hold";
             }
@@ -255,11 +303,13 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("Distance cm", target == null ? -1 : target.distanceCm);
         panelsTelemetry.addData("Aim source", aimSource);
         panelsTelemetry.addData("Robot x/y", String.format("%.1f, %.1f", pose.x(), pose.y()));
-        panelsTelemetry.addData("Hive x/y", hiveX == null ? "unknown"
-                : String.format("%.1f, %.1f", hiveX, hiveY));
+        panelsTelemetry.addData("Aim point x/y", String.format("%.1f, %.1f", aimX, aimY));
+        panelsTelemetry.addData("Relocalized", relocalizedThisLoop);
         panelsTelemetry.addData("Heading deg", Math.toDegrees(follower.pose().heading()));
         panelsTelemetry.addData("Target heading deg",
                 targetHeading == null ? "-" : String.format("%.1f", Math.toDegrees(targetHeading)));
+        panelsTelemetry.addData("Desired heading deg",
+                desiredHeading == null ? "-" : String.format("%.1f", Math.toDegrees(desiredHeading)));
         panelsTelemetry.addData("Target RPM", targetRPM);
         panelsTelemetry.addData("Left RPM", leftRPM);
         panelsTelemetry.addData("Right RPM", rightRPM);
@@ -271,7 +321,58 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("AIMED", aimed);
         panelsTelemetry.update(telemetry);
 
+        drawField(follower.pose());
+
         previous.copy(gp);
+    }
+
+    private static final String CLEAR = PanelsField.INSTANCE.getTRANSPARENT();
+    private static final double ROBOT_RADIUS_IN = 9;
+
+    /** Draws robot, heading, aim point and desired heading on the Panels field. */
+    private void drawField(Pose p) {
+        String allianceColor = alliance == HiveColor.RED ? "#E24B4A" : "#378ADD";
+
+        // Aim point (CELL) - filled once the camera has seen it
+        field.setStyle(seenCell ? "#EF9F27" : CLEAR, "#EF9F27", 1);
+        field.moveCursor(aimX, aimY);
+        field.circle(4);
+
+        // Aim line from robot to the point while RB is held
+        if (targetHeading != null) {
+            field.setStyle(CLEAR, "#7F77DD", 1);
+            field.moveCursor(p.x(), p.y());
+            field.line(aimX, aimY);
+        }
+
+        // Robot body
+        field.setStyle(CLEAR, allianceColor, 1.5);
+        field.moveCursor(p.x(), p.y());
+        field.circle(ROBOT_RADIUS_IN);
+
+        // Heading line
+        field.setStyle(CLEAR, allianceColor, 1.5);
+        field.moveCursor(p.x(), p.y());
+        field.line(p.x() + ROBOT_RADIUS_IN * 1.6 * Math.cos(p.heading()),
+                p.y() + ROBOT_RADIUS_IN * 1.6 * Math.sin(p.heading()));
+
+        // Desired heading: long green line with a dot at the tip.
+        // Bright while RB is held (Pedro is turning to it), faint otherwise.
+        Double aimAt = targetHeading != null ? targetHeading : desiredHeading;
+        if (aimAt != null) {
+            String color = targetHeading != null ? "#1D9E75" : "#9FE1CB";
+            double len = ROBOT_RADIUS_IN * 3.5;
+            double tipX = p.x() + len * Math.cos(aimAt);
+            double tipY = p.y() + len * Math.sin(aimAt);
+            field.setStyle(CLEAR, color, 2);
+            field.moveCursor(p.x(), p.y());
+            field.line(tipX, tipY);
+            field.setStyle(color, color, 1);
+            field.moveCursor(tipX, tipY);
+            field.circle(1.5);
+        }
+
+        field.update();
     }
 
     @Override

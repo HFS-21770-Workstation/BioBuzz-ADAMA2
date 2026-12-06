@@ -6,8 +6,14 @@ import com.bylazar.configurables.annotations.Configurable;
 public class AutoAimConfig {
 
     // Heading lock (Pedro Controller.pid), error in radians
-    public static double headingKP = 1.5;
-    public static double headingKD = 0.05;
+    public static double headingKP = 3.0;
+    public static double headingKD = 0.15;
+
+    // Minimum turn power while outside tolerance (beats drivetrain friction)
+    public static double headingKS = 0.08;
+
+    // Max turn power while aiming (1.0 = full speed)
+    public static double maxTurn = 1.0;
 
     // "AIMED" when |tx - txOffset| below this
     public static double toleranceDeg = 2.0;

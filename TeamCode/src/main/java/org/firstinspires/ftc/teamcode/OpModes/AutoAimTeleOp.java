@@ -129,11 +129,23 @@ public class AutoAimTeleOp extends OpMode {
         if (aiming && targetHeading != null) {
             headingController.kP = AutoAimConfig.headingKP;
             headingController.kD = AutoAimConfig.headingKD;
-            follower.manual(ManualDrive.headingLock(
+            DrivePowers locked = ManualDrive.headingLock(
                     follower,
                     headingController,
                     new DrivePowers(forward, strafe, 0),
-                    targetHeading));
+                    targetHeading);
+
+            // Extra push for small errors + overall cap
+            double h = follower.pose().heading();
+            double headingError = Math.atan2(
+                    Math.sin(targetHeading - h), Math.cos(targetHeading - h));
+            double aimTurn = locked.turn();
+            if (Math.abs(Math.toDegrees(headingError)) > AutoAimConfig.toleranceDeg) {
+                aimTurn += Math.signum(headingError) * AutoAimConfig.headingKS;
+            }
+            aimTurn = clamp(aimTurn, -AutoAimConfig.maxTurn, AutoAimConfig.maxTurn);
+
+            follower.manual(forward, strafe, aimTurn);
         } else {
             follower.manual(forward, strafe, turn);
         }

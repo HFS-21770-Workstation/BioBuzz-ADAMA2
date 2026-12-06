@@ -29,8 +29,9 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 /**
  * Controls (gamepad1):
  *   Right bumper (hold) - auto-aim the shooter at our HIVE's upward CELL
- *   D-pad left/right - aim a bit more left / right, down - reset aim offset
- *   D-pad up - cycle CELL lock: auto / audience / far
+ *   D-pad left/right - aim a bit more left / right, Back - reset aim offset
+ *   D-pad up/down - shooter +100 / -100 RPM
+ *   Left bumper - cycle CELL lock: auto / audience / far
  *   A - intake on/off, X - stopper, Y - shooter on/off
  *   B - hold still: average camera frames, set Pedro x, y and heading
  * Init: D-pad left = RED, right = BLUE.
@@ -71,6 +72,8 @@ public class AutoAimTeleOp extends OpMode {
     private String aimSource = "-";
     private Double desiredHeading = null; // radians, where auto-aim wants to point
 
+    // Shooter speed, changed live with D-pad up
+    private double shooterRpm = AutoAimConfig.shooterRPM;
     // Aim offset set live with the D-pad (degrees, left = positive)
     private double aimOffsetDeg = AutoAimConfig.txOffsetDeg;
 
@@ -310,7 +313,7 @@ public class AutoAimTeleOp extends OpMode {
             isShooter = !isShooter;
         }
         boolean forceSnap = gp.b && !previous.b;
-        // D-pad left/right: nudge where the robot aims; down: reset
+        // D-pad left/right: nudge where the robot aims
         if (gp.dpad_left && !previous.dpad_left) {
             aimOffsetDeg += AutoAimConfig.aimOffsetStepDeg;
             gamepad1.rumble(0.3, 0.3, 80);
@@ -319,12 +322,23 @@ public class AutoAimTeleOp extends OpMode {
             aimOffsetDeg -= AutoAimConfig.aimOffsetStepDeg;
             gamepad1.rumble(0.3, 0.3, 80);
         }
-        if (gp.dpad_down && !previous.dpad_down) {
+        // Back: reset aim offset
+        if (gp.back && !previous.back) {
             aimOffsetDeg = 0;
             gamepad1.rumbleBlips(2);
         }
-        // D-pad up: cycle which CELL to lock (auto / audience / far)
+        // D-pad down: shooter -100 RPM
+        if (gp.dpad_down && !previous.dpad_down) {
+            shooterRpm = Math.max(0, shooterRpm - AutoAimConfig.rpmStep);
+            gamepad1.rumble(0.3, 0.3, 80);
+        }
+        // D-pad up: shooter +100 RPM
         if (gp.dpad_up && !previous.dpad_up) {
+            shooterRpm += AutoAimConfig.rpmStep;
+            gamepad1.rumble(0.3, 0.3, 80);
+        }
+        // Left bumper: cycle which CELL to lock (auto / audience / far)
+        if (gp.left_bumper && !previous.left_bumper) {
             cellChoice = cellChoice == CellChoice.AUTO ? CellChoice.AUDIENCE
                     : cellChoice == CellChoice.AUDIENCE ? CellChoice.FAR : CellChoice.AUTO;
         }
@@ -447,7 +461,7 @@ public class AutoAimTeleOp extends OpMode {
         recordPose();
 
         // ---------- Shooter ----------
-        double targetRPM = AutoAimConfig.shooterRPM;
+        double targetRPM = shooterRpm;
 
         if (isShooter) {
             shooter.setVelocityLeft(targetRPM,

@@ -88,6 +88,8 @@ public class AutoAimConfig {
 
     // Shooter speed (fixed)
     public static double shooterRPM = 1300;
+    // D-pad up adds this much each press
+    public static double rpmStep = 100;
 
     // Both wheels within this percent of target RPM counts as "at speed"
     public static double rpmTolerancePercent = 3.0;

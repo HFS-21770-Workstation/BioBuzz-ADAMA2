@@ -186,7 +186,10 @@ public class AutoAimTeleOp extends OpMode {
 
         // One long rumble when the shooter reaches speed, two blips when fully aimed
         if (atSpeed && !wasAtSpeed) {
-            gamepad1.rumble(AutoAimConfig.atSpeedRumbleMs);
+            gamepad1.rumble(
+                    AutoAimConfig.atSpeedRumblePower,
+                    AutoAimConfig.atSpeedRumblePower,
+                    AutoAimConfig.atSpeedRumbleMs);
         }
         if (aimed && !wasAimed) {
             gamepad1.rumbleBlips(2);

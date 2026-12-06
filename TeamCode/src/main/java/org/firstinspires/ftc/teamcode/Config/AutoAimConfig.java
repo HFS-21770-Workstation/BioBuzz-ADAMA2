@@ -42,5 +42,8 @@ public class AutoAimConfig {
     public static double rpmTolerancePercent = 3.0;
 
     // Rumble length when the shooter reaches speed
-    public static int atSpeedRumbleMs = 250;
+    public static int atSpeedRumbleMs = 2000;
+
+    // Rumble strength 0..1 (1 = full)
+    public static double atSpeedRumblePower = 0.5;
 }

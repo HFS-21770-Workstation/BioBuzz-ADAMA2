@@ -31,6 +31,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   Right bumper (hold) - auto-aim at our HIVE's upward CELL + RPM from distance
  *   D-pad left/right/down - lock audience CELL / far CELL / back to auto
  *   A - intake on/off, X - stopper, Y - shooter on/off
+ *   B - hold still: average camera frames, set Pedro x, y and heading
  * Init: D-pad left = RED, right = BLUE.
  */
 @TeleOp(name = "BioBuzz TeleOp (Auto-Aim)")
@@ -54,8 +55,17 @@ public class AutoAimTeleOp extends OpMode {
     private double aimX, aimY;
     private boolean lastCellAudience = true;
     private boolean seenCell = false;
-    private boolean firstFix = true;
     private boolean relocalizedThisLoop = false;
+
+    // ---------- Camera + odometry fusion state ----------
+    private boolean locLocked = false;          // passed the initial lock
+    private long lastFrameId = -1;
+    private int rejectStreak = 0;
+    private double lastEstX, lastEstY, lastEstErr;
+    private String locState = "searching";
+    private final java.util.ArrayDeque<double[]> initEstimates = new java.util.ArrayDeque<>();
+    // {timeNanos, x, y, heading} of recent odometry poses, for latency compensation
+    private final java.util.ArrayDeque<double[]> poseHistory = new java.util.ArrayDeque<>();
     private String aimSource = "-";
     private Double desiredHeading = null; // radians, where auto-aim wants to point
 
@@ -101,7 +111,170 @@ public class AutoAimTeleOp extends OpMode {
         // Until a CELL is seen, aim at our HIVE's pivot
         aimX = hiveX(alliance);
         aimY = AutoAimConfig.hivePivotY;
-        firstFix = true;
+        locLocked = false;
+        initEstimates.clear();
+        poseHistory.clear();
+    }
+
+    /**
+     * Pedro/Pinpoint stays the main pose source. A camera frame gives an
+     * estimate of where the robot WAS when the image was taken; compare it to
+     * the odometry pose at that same moment, and nudge the current pose by a
+     * small part of the difference. Outliers are rejected.
+     */
+    private void fuseCamera(double cellX, double cellY, HiveTarget target) {
+        long captureNanos = System.nanoTime() - (long) (target.ageMs * 1e6);
+        double[] then = poseAt(captureNanos);
+
+        // Robot position at capture time = CELL - (CELL vector in robot frame,
+        // rotated into the field by the Pinpoint heading at that moment)
+        double[] est = robotFromCell(cellX, cellY, target, then[3]);
+        double estX = est[0], estY = est[1];
+        double dx = estX - then[1], dy = estY - then[2];
+        double err = Math.hypot(dx, dy);
+
+        lastEstX = estX;
+        lastEstY = estY;
+        lastEstErr = err;
+
+        Pose now = follower.pose();
+
+        if (!locLocked) {
+            // Initial lock: wait for several frames that agree with each other
+            initEstimates.addLast(new double[]{dx, dy});
+            while (initEstimates.size() > AutoAimConfig.relocInitFrames) initEstimates.removeFirst();
+            locState = "searching " + initEstimates.size() + "/" + AutoAimConfig.relocInitFrames;
+            if (initEstimates.size() < AutoAimConfig.relocInitFrames) return;
+
+            double mx = 0, my = 0;
+            for (double[] e : initEstimates) { mx += e[0]; my += e[1]; }
+            mx /= initEstimates.size();
+            my /= initEstimates.size();
+            for (double[] e : initEstimates) {
+                if (Math.hypot(e[0] - mx, e[1] - my) > AutoAimConfig.relocInitSpreadIn) return;
+            }
+            follower.setPose(new Pose(now.x() + mx, now.y() + my, now.heading()));
+            shiftHistory(mx, my);
+            locLocked = true;
+            rejectStreak = 0;
+            initEstimates.clear();
+            locState = "locked";
+            relocalizedThisLoop = true;
+            return;
+        }
+
+        if (err > AutoAimConfig.relocGateIn) {
+            rejectStreak++;
+            locState = "rejected (" + rejectStreak + ")";
+            if (rejectStreak >= AutoAimConfig.relocResetFrames) {
+                // Camera keeps disagreeing: odometry probably got knocked, re-lock
+                locLocked = false;
+                initEstimates.clear();
+                locState = "re-locking";
+            }
+            return;
+        }
+        rejectStreak = 0;
+
+        // Trust more tags and closer targets a bit more
+        double w = AutoAimConfig.relocGain
+                * Math.min(1.0, target.tagCount / 2.0)
+                * (target.distanceIn < 60 ? 1.0 : 0.6);
+        follower.setPose(new Pose(now.x() + w * dx, now.y() + w * dy, now.heading()));
+        shiftHistory(w * dx, w * dy);
+        locState = "locked";
+        relocalizedThisLoop = true;
+    }
+
+    private void recordPose() {
+        Pose p = follower.pose();
+        long t = System.nanoTime();
+        poseHistory.addLast(new double[]{t, p.x(), p.y(), p.heading()});
+        while (!poseHistory.isEmpty() && t - poseHistory.peekFirst()[0] > 500_000_000L) {
+            poseHistory.removeFirst();
+        }
+    }
+
+    /** Odometry pose closest to the given time (falls back to the current pose). */
+    private double[] poseAt(long timeNanos) {
+        double[] best = null;
+        for (double[] s : poseHistory) {
+            if (best == null || Math.abs(s[0] - timeNanos) < Math.abs(best[0] - timeNanos)) {
+                best = s;
+            }
+        }
+        if (best == null) {
+            Pose p = follower.pose();
+            return new double[]{System.nanoTime(), p.x(), p.y(), p.heading()};
+        }
+        return best;
+    }
+
+    /** Keep history consistent after moving the pose. */
+    private void shiftHistory(double dx, double dy) {
+        for (double[] s : poseHistory) {
+            s[1] += dx;
+            s[2] += dy;
+        }
+    }
+
+    /** Robot center on the field given the CELL's field position and a heading. */
+    private static double[] robotFromCell(double cellX, double cellY,
+                                          HiveTarget t, double heading) {
+        double c = Math.cos(heading), s = Math.sin(heading);
+        // CELL vector (F, L) in robot frame -> field frame
+        double fx = t.fwdIn * c - t.leftIn * s;
+        double fy = t.fwdIn * s + t.leftIn * c;
+        return new double[]{cellX - fx, cellY - fy};
+    }
+
+    // ---------- B snap: average a few frames, set x, y AND heading ----------
+    private boolean snapping = false;
+    private long snapStartNanos = 0;
+    private final java.util.ArrayList<double[]> snapSamples = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Double> snapHeadings = new java.util.ArrayList<>();
+
+    private void collectSnapFrame(double cellX, double cellY, HiveTarget target) {
+        Double rowH = target.rowHeadingRad();
+        snapHeadings.add(rowH);
+        snapSamples.add(new double[]{cellX, cellY, target.fwdIn, target.leftIn});
+        locState = "B: snapping " + snapSamples.size() + "/" + AutoAimConfig.snapFrames;
+        if (snapSamples.size() < AutoAimConfig.snapFrames) return;
+
+        // Heading: circular mean of the tag-row headings, else keep Pinpoint
+        double sx = 0, sy = 0;
+        int hn = 0;
+        for (Double h : snapHeadings) {
+            if (h == null) continue;
+            sx += Math.cos(h);
+            sy += Math.sin(h);
+            hn++;
+        }
+        boolean headingFromTags = hn >= Math.max(2, snapHeadings.size() / 2);
+        double heading = headingFromTags ? Math.atan2(sy, sx) : follower.pose().heading();
+
+        // Position: average of the per-frame estimates using that heading
+        double mx = 0, my = 0;
+        double c = Math.cos(heading), s = Math.sin(heading);
+        for (double[] k : snapSamples) {
+            mx += k[0] - (k[2] * c - k[3] * s);
+            my += k[1] - (k[2] * s + k[3] * c);
+        }
+        mx /= snapSamples.size();
+        my /= snapSamples.size();
+
+        follower.setPose(new Pose(mx, my, heading));
+        poseHistory.clear();
+        lastEstX = mx;
+        lastEstY = my;
+        lastEstErr = 0;
+        locLocked = true;
+        rejectStreak = 0;
+        initEstimates.clear();
+        snapping = false;
+        locState = headingFromTags ? "snapped x/y/heading (B)" : "snapped x/y (B), heading kept";
+        relocalizedThisLoop = true;
+        gamepad1.rumbleBlips(headingFromTags ? 1 : 3);
     }
 
     private static double hiveX(HiveColor c) {
@@ -133,6 +306,7 @@ public class AutoAimTeleOp extends OpMode {
         if (gp.y && !previous.y) {
             isShooter = !isShooter;
         }
+        boolean forceSnap = gp.b && !previous.b;
         if (gp.dpad_left && !previous.dpad_left) cellChoice = CellChoice.AUDIENCE;
         if (gp.dpad_right && !previous.dpad_right) cellChoice = CellChoice.FAR;
         if (gp.dpad_down && !previous.dpad_down) cellChoice = CellChoice.AUTO;
@@ -143,23 +317,17 @@ public class AutoAimTeleOp extends OpMode {
 
         boolean aiming = gp.right_bumper;
 
-        double txDeg = 0;
-        if (target != null) {
-            txDeg = target.txDeg - AutoAimConfig.txOffsetDeg;
-            if (AutoAimConfig.invertTx) txDeg = -txDeg;
-        }
-
         // ---------- Drive ----------
         double forward = -gp.left_stick_y;
         double strafe = gp.left_stick_x;
         double turn = gp.right_stick_x;
 
-        // Aim offset in field terms (same sign convention as txDeg above)
-        double offsetRad = Math.toRadians(
-                AutoAimConfig.invertTx ? -AutoAimConfig.txOffsetDeg : AutoAimConfig.txOffsetDeg);
+        // Aim trim (left = positive)
+        double trimRad = Math.toRadians(AutoAimConfig.txOffsetDeg);
 
         // ---------- Relocalization: camera corrects Pedro x/y ----------
         relocalizedThisLoop = false;
+        boolean newFrame = false;
         if (target != null) {
             double cellX = hiveX(alliance);
             double cellY = cellY(target.audienceSide);
@@ -168,36 +336,47 @@ public class AutoAimTeleOp extends OpMode {
             lastCellAudience = target.audienceSide;
             seenCell = true;
 
-            double dIn = target.distanceCm / 2.54 + AutoAimConfig.cameraForwardIn;
             Velocity v = follower.velocity();
             boolean steady = Math.abs(Math.toDegrees(v.omega)) <= AutoAimConfig.relocMaxTurnDegPerSec
                     && Math.hypot(v.vx, v.vy) <= AutoAimConfig.relocMaxSpeedInPerSec;
-            if (AutoAimConfig.relocalize
-                    && (steady || firstFix)
+
+            // Each camera frame is used once (the loop runs faster than the camera)
+            newFrame = target.frameId != lastFrameId;
+            lastFrameId = target.frameId;
+
+            if (snapping) {
+                if (newFrame) collectSnapFrame(cellX, cellY, target);
+            } else if (AutoAimConfig.relocalize && newFrame && steady
                     && target.tagCount >= AutoAimConfig.relocMinTags
-                    && dIn <= AutoAimConfig.relocMaxDistIn) {
-                Pose p = follower.pose();
-                // Direction from robot to CELL (true bearing, no aim offset)
-                double bearing = p.heading() - Math.toRadians(txDeg) - offsetRad;
-                double estX = cellX - dIn * Math.cos(bearing);
-                double estY = cellY - dIn * Math.sin(bearing);
-                double a = firstFix ? 1.0 : AutoAimConfig.relocBlend;
-                follower.setPose(new Pose(
-                        p.x() + a * (estX - p.x()),
-                        p.y() + a * (estY - p.y()),
-                        p.heading()));
-                firstFix = false;
-                relocalizedThisLoop = true;
+                    && target.distanceIn <= AutoAimConfig.relocMaxDistIn) {
+                fuseCamera(cellX, cellY, target);
             }
+        }
+
+        // B: start averaging frames to set x, y and heading from the camera
+        if (forceSnap) {
+            snapping = true;
+            snapSamples.clear();
+            snapHeadings.clear();
+            snapStartNanos = System.nanoTime();
+            locState = "B: snapping...";
+        }
+        if (snapping && System.nanoTime() - snapStartNanos > 1_500_000_000L) {
+            snapping = false;
+            locState = snapSamples.isEmpty() ? "B: no tag in view" : "B: too few frames";
+            gamepad1.rumble(0.3, 0.3, 400);
         }
 
         Pose pose = follower.pose();
 
-        // Heading the robot would aim at right now (shown even without RB)
+        // Heading the robot would aim at right now (shown even without RB):
+        // from robot CENTER to the CELL, not from the camera
         if (target != null) {
-            desiredHeading = pose.heading() - Math.toRadians(txDeg);
+            desiredHeading = AprilTagSystem.wrap(
+                    pose.heading() + Math.toRadians(target.bearingDeg) + trimRad);
         } else if (AutoAimConfig.odometryFallback) {
-            desiredHeading = Math.atan2(aimY - pose.y(), aimX - pose.x()) + offsetRad;
+            desiredHeading = AprilTagSystem.wrap(
+                    Math.atan2(aimY - pose.y(), aimX - pose.x()) + trimRad);
         } else {
             desiredHeading = null;
         }
@@ -205,8 +384,7 @@ public class AutoAimTeleOp extends OpMode {
         aimSource = "-";
         if (aiming) {
             if (target != null) {
-                // Camera sees it: precise aim from tx
-                targetHeading = pose.heading() - Math.toRadians(txDeg);
+                targetHeading = desiredHeading;
                 aimSource = "camera";
             } else if (AutoAimConfig.odometryFallback) {
                 // Camera lost it: aim at the CELL's field position via Pinpoint,
@@ -246,6 +424,7 @@ public class AutoAimTeleOp extends OpMode {
         }
 
         follower.update();
+        recordPose();
 
         // ---------- Shooter ----------
         double targetRPM = AutoAimConfig.fallbackRPM;
@@ -269,7 +448,9 @@ public class AutoAimTeleOp extends OpMode {
         double leftRPM = shooter.getVelocityLeft();
         double rightRPM = shooter.getVelocityRight();
 
-        boolean onTarget = target != null && Math.abs(txDeg) < AutoAimConfig.toleranceDeg;
+        boolean onTarget = target != null && desiredHeading != null
+                && Math.abs(Math.toDegrees(AprilTagSystem.wrap(desiredHeading - follower.pose().heading())))
+                < AutoAimConfig.toleranceDeg;
         double allowedError = targetRPM * AutoAimConfig.rpmTolerancePercent / 100.0;
         double leftErrorPct = targetRPM > 0 ? 100.0 * (targetRPM - leftRPM) / targetRPM : 0;
         double rightErrorPct = targetRPM > 0 ? 100.0 * (targetRPM - rightRPM) / targetRPM : 0;
@@ -298,13 +479,19 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("Cell",
                 target == null ? "none" : (target.audienceSide ? "audience" : "far"));
         panelsTelemetry.addData("Tags", target == null ? 0 : target.tagCount);
-        panelsTelemetry.addData("tx", txDeg);
-        panelsTelemetry.addData("ty", target == null ? 0 : target.tyDeg);
-        panelsTelemetry.addData("Distance cm", target == null ? -1 : target.distanceCm);
+        panelsTelemetry.addData("Cell F/L/U in", target == null ? "-" : String.format("%.1f, %.1f, %.1f",
+                target.fwdIn, target.leftIn, target.upIn));
+        panelsTelemetry.addData("Bearing deg", target == null ? 0 : target.bearingDeg);
+        panelsTelemetry.addData("Distance in", target == null ? -1 : target.distanceIn);
+        Double rowH = target == null ? null : target.rowHeadingRad();
+        panelsTelemetry.addData("Tag-row heading deg", rowH == null ? "-" : String.format("%.1f", Math.toDegrees(rowH)));
         panelsTelemetry.addData("Aim source", aimSource);
         panelsTelemetry.addData("Robot x/y", String.format("%.1f, %.1f", pose.x(), pose.y()));
         panelsTelemetry.addData("Aim point x/y", String.format("%.1f, %.1f", aimX, aimY));
         panelsTelemetry.addData("Relocalized", relocalizedThisLoop);
+        panelsTelemetry.addData("Loc state", locState);
+        panelsTelemetry.addData("Camera est x/y", String.format("%.1f, %.1f", lastEstX, lastEstY));
+        panelsTelemetry.addData("Camera vs odo in", lastEstErr);
         panelsTelemetry.addData("Heading deg", Math.toDegrees(follower.pose().heading()));
         panelsTelemetry.addData("Target heading deg",
                 targetHeading == null ? "-" : String.format("%.1f", Math.toDegrees(targetHeading)));

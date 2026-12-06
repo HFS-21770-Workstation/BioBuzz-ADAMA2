@@ -7,8 +7,10 @@ import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 
 import org.firstinspires.ftc.robotcore.external.navigation.Position;
+import org.firstinspires.ftc.teamcode.Config.AutoAimConfig;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class AprilTagSystem {
@@ -85,21 +87,65 @@ public class AprilTagSystem {
     /** Which CELL of our HIVE to lock onto. AUTO = the upward-facing one. */
     public enum CellChoice { AUTO, AUDIENCE, FAR }
 
-    /** Averaged data for one CELL's 4-tag cluster. */
+    /**
+     * One CELL's 4-tag cluster, measured in the ROBOT frame
+     * (origin = robot center on the floor, +F forward, +L left, +U up, inches).
+     * The camera's position/tilt from AutoAimConfig is already applied.
+     */
     public static class HiveTarget {
-        public final double txDeg;
-        public final double tyDeg;
-        public final double distanceCm;
+        public final HiveColor color;
         public final boolean audienceSide;
         public final int tagCount;
 
-        HiveTarget(double txDeg, double tyDeg, double distanceCm,
-                   boolean audienceSide, int tagCount) {
-            this.txDeg = txDeg;
-            this.tyDeg = tyDeg;
-            this.distanceCm = distanceCm;
+        /** Cluster center relative to robot center, inches. */
+        public final double fwdIn, leftIn, upIn;
+        /** Horizontal distance robot center -> cluster, inches. */
+        public final double distanceIn;
+        /** Same, cm (kept for the RPM table). */
+        public final double distanceCm;
+        /** Angle robot forward -> cluster, degrees, left = positive. */
+        public final double bearingDeg;
+
+        /** Per-tag data: ID and robot-frame F/L, ordered along field +x. */
+        public final int[] ids;
+        public final double[] tagF, tagL;
+
+        /** Unique per camera frame (Control Hub receive time, ns). */
+        public long frameId;
+        /** How old the image is, ms (capture + processing + staleness). */
+        public double ageMs;
+
+        HiveTarget(HiveColor color, boolean audienceSide,
+                   double fwdIn, double leftIn, double upIn,
+                   int[] ids, double[] tagF, double[] tagL) {
+            this.color = color;
             this.audienceSide = audienceSide;
-            this.tagCount = tagCount;
+            this.fwdIn = fwdIn;
+            this.leftIn = leftIn;
+            this.upIn = upIn;
+            this.distanceIn = Math.hypot(fwdIn, leftIn);
+            this.distanceCm = distanceIn * 2.54;
+            this.bearingDeg = Math.toDegrees(Math.atan2(leftIn, fwdIn));
+            this.ids = ids;
+            this.tagF = tagF;
+            this.tagL = tagL;
+            this.tagCount = ids.length;
+        }
+
+        /**
+         * Robot heading on the field from the direction of the tag row.
+         * The 4 tags of a cluster lie in a row along field +x (Fig 9-17),
+         * parallel to the HIVE pivot, so tipping doesn't change it.
+         * Needs at least 2 tags. Returns null otherwise.
+         */
+        public Double rowHeadingRad() {
+            if (tagCount < 2) return null;
+            int last = tagCount - 1;
+            double vF = tagF[last] - tagF[0];
+            double vL = tagL[last] - tagL[0];
+            if (Math.hypot(vF, vL) < 2.0) return null; // tags too close to trust
+            double a = Math.atan2(vL, vF);
+            return wrap(-a + Math.toRadians(AutoAimConfig.tagHeadingOffsetDeg));
         }
     }
 
@@ -110,24 +156,13 @@ public class AprilTagSystem {
     /**
      * Manual §9.9: red far 30-33, red audience 34-37,
      * blue audience 38-41, blue far 42-45.
-     * AUTO picks the cluster with the larger ty: the upward-facing CELL
-     * sits higher on the pivot (§9.6.2, Figure 9-10).
+     * AUTO picks the cluster that is physically higher (larger U):
+     * the upward-facing CELL sits higher on the pivot (Figure 9-10).
      */
     public HiveTarget getCell(HiveColor color, CellChoice choice) {
 
-        LLResult result = latestResult;
-
-        if (result == null || !result.isValid()) {
-            return null;
-        }
-
-        int audienceFirst = (color == HiveColor.RED) ? 34 : 38;
-        int farFirst = (color == HiveColor.RED) ? 30 : 42;
-
-        HiveTarget audience = averageCluster(
-                result.getFiducialResults(), audienceFirst, true);
-        HiveTarget far = averageCluster(
-                result.getFiducialResults(), farFirst, false);
+        HiveTarget audience = getCluster(color, true);
+        HiveTarget far = getCluster(color, false);
 
         switch (choice) {
             case AUDIENCE:
@@ -137,43 +172,97 @@ public class AprilTagSystem {
             default:
                 if (audience == null) return far;
                 if (far == null) return audience;
-                return (audience.tyDeg >= far.tyDeg) ? audience : far;
+                return (audience.upIn >= far.upIn) ? audience : far;
         }
     }
 
-    private HiveTarget averageCluster(
-            List<LLResultTypes.FiducialResult> tags,
-            int firstId,
-            boolean audienceSide) {
+    /** One specific cluster, or null if none of its tags are visible. */
+    public HiveTarget getCluster(HiveColor color, boolean audienceSide) {
 
-        double tx = 0, ty = 0, dist = 0;
-        int count = 0;
+        LLResult result = latestResult;
 
-        for (LLResultTypes.FiducialResult tag : tags) {
-
-            int id = tag.getFiducialId();
-
-            if (id < firstId || id > firstId + 3) {
-                continue;
-            }
-
-            Position p = tag.getTargetPoseCameraSpace().getPosition();
-
-            // Horizontal distance (camera x = sideways, z = forward), meters -> cm
-            double horizontal = Math.hypot(p.x, p.z) * 100.0;
-
-            tx += tag.getTargetXDegrees();
-            ty += tag.getTargetYDegrees();
-            dist += horizontal;
-            count++;
-        }
-
-        if (count == 0) {
+        if (result == null || !result.isValid()) {
             return null;
         }
 
-        return new HiveTarget(
-                tx / count, ty / count, dist / count, audienceSide, count);
+        int firstId;
+        boolean idsIncreaseAlongX;
+        if (color == HiveColor.RED) {
+            firstId = audienceSide ? 34 : 30;
+            idsIncreaseAlongX = audienceSide;       // 34->37, far: 33->30
+        } else {
+            firstId = audienceSide ? 38 : 42;
+            idsIncreaseAlongX = audienceSide;       // 38->41, far: 45->42
+        }
+
+        List<double[]> found = new ArrayList<>(); // {orderIndex, id, F, L, U}
+        for (LLResultTypes.FiducialResult tag : result.getFiducialResults()) {
+            int id = tag.getFiducialId();
+            if (id < firstId || id > firstId + 3) continue;
+
+            double[] flu = cameraToRobot(tag.getTargetPoseCameraSpace().getPosition());
+            int order = idsIncreaseAlongX ? id - firstId : firstId + 3 - id;
+            found.add(new double[]{order, id, flu[0], flu[1], flu[2]});
+        }
+
+        if (found.isEmpty()) {
+            return null;
+        }
+
+        found.sort((a, b) -> Double.compare(a[0], b[0]));
+
+        int n = found.size();
+        int[] ids = new int[n];
+        double[] tf = new double[n], tl = new double[n];
+        double f = 0, l = 0, u = 0;
+        for (int i = 0; i < n; i++) {
+            double[] t = found.get(i);
+            ids[i] = (int) t[1];
+            tf[i] = t[2];
+            tl[i] = t[3];
+            f += t[2];
+            l += t[3];
+            u += t[4];
+        }
+
+        HiveTarget target = new HiveTarget(color, audienceSide,
+                f / n, l / n, u / n, ids, tf, tl);
+        target.frameId = result.getControlHubTimeStampNanos();
+        target.ageMs = result.getStaleness()
+                + result.getCaptureLatency() + result.getTargetingLatency();
+        return target;
+    }
+
+    /**
+     * Limelight camera space (x right, y down, z out of the lens) ->
+     * robot frame {F forward, L left, U up}, inches, using the camera
+     * mount from AutoAimConfig.
+     */
+    public static double[] cameraToRobot(Position p) {
+        double x = p.unit.toInches(p.x);
+        double y = p.unit.toInches(p.y);
+        double z = p.unit.toInches(p.z);
+        if (AutoAimConfig.invertCamX) x = -x;
+
+        double f = z, l = -x, u = -y;
+
+        double pitch = Math.toRadians(AutoAimConfig.camPitchDeg);
+        double f1 = f * Math.cos(pitch) - u * Math.sin(pitch);
+        double u1 = f * Math.sin(pitch) + u * Math.cos(pitch);
+
+        double yaw = Math.toRadians(AutoAimConfig.camYawDeg);
+        double f2 = f1 * Math.cos(yaw) - l * Math.sin(yaw);
+        double l2 = f1 * Math.sin(yaw) + l * Math.cos(yaw);
+
+        return new double[]{
+                f2 + AutoAimConfig.camForwardIn,
+                l2 + AutoAimConfig.camLeftIn,
+                u1 + AutoAimConfig.camUpIn
+        };
+    }
+
+    public static double wrap(double a) {
+        return Math.atan2(Math.sin(a), Math.cos(a));
     }
 
     private boolean isCorrectColor(int id, HiveColor color) {

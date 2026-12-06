@@ -18,11 +18,19 @@ public class AutoAimConfig {
     // "AIMED" when |tx - txOffset| below this
     public static double toleranceDeg = 2.0;
 
-    // Camera / shooter not centered on robot -> shift aim point
+    // Aim trim, degrees. Positive = robot points a bit LEFT of the CELL.
+    // Use only for shooter bias; camera position is handled below.
     public static double txOffsetDeg = 0.0;
 
-    // Flip if the robot turns away from the target
-    public static boolean invertTx = false;
+    // ---------- Limelight position on the robot ----------
+    // Measured from the robot CENTER (Pedro's pose point), inches.
+    public static double camForwardIn = 0.0;
+    public static double camLeftIn = 0.0;   // negative = camera is on the right
+    public static double camUpIn = 10.0;    // lens height above the floor
+    public static double camPitchDeg = 20.0; // tilted up = positive
+    public static double camYawDeg = 0.0;    // turned left = positive
+    // Safety switch if left/right comes out mirrored in calibration
+    public static boolean invertCamX = false;
 
     // ---------- Field model (Pedro field coordinates, inches) ----------
     // Manual §9.6 / Fig 9-10, 9-17: HIVE structure at field center,
@@ -35,6 +43,11 @@ public class AutoAimConfig {
     public static double hivePivotY = 72;
     public static double cellOffsetIn = 13.4;
     public static boolean audienceIsLowY = true;
+    // Added to the heading computed from the tag row (fix if field frame is rotated)
+    public static double tagHeadingOffsetDeg = 0.0;
+
+    // ---------- Calibration OpMode: robot placed at a measured pose ----------
+    public static double calibX = 72, calibY = 24, calibHeadingDeg = 90;
 
     // Start pose. HEADING MUST BE CORRECT (the camera only fixes x/y).
     // x/y can be rough: the first camera sighting snaps them into place.
@@ -42,15 +55,23 @@ public class AutoAimConfig {
 
     // ---------- Relocalization: camera corrects Pedro's x/y ----------
     public static boolean relocalize = true;
-    // How much each sighting pulls the pose (0..1); first sighting = full snap
-    public static double relocBlend = 0.3;
+    // Pedro/Pinpoint is the main source; each NEW camera frame only nudges it.
+    // Per-frame pull toward the camera estimate (0..1). ~0.05-0.1 is smooth.
+    public static double relocGain = 0.08;
+    // Ignore camera estimates farther than this from odometry (outliers)
+    public static double relocGateIn = 12;
+    // First lock: need this many frames in a row that agree within spread
+    public static int relocInitFrames = 5;
+    public static double relocInitSpreadIn = 6;
+    // This many rejected frames in a row -> odometry is probably off, re-lock
+    public static int relocResetFrames = 25;
     public static int relocMinTags = 1;
     public static double relocMaxDistIn = 110;
     // Skip corrections while moving/turning fast (camera frame is ~30-50ms old)
     public static double relocMaxTurnDegPerSec = 90;
     public static double relocMaxSpeedInPerSec = 40;
-    // Camera distance in front of robot center, inches
-    public static double cameraForwardIn = 0.0;
+    // B button: frames averaged to set x, y AND heading from the camera
+    public static int snapFrames = 10;
 
     // When the camera loses the CELL, aim at its field position via Pinpoint
     public static boolean odometryFallback = true;

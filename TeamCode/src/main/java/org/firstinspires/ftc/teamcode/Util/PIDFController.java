@@ -24,7 +24,10 @@ public class PIDFController {
 
     public boolean useTimer;
 
+    // Reset every loop: measures dt between updates.
     private final ElapsedTime timer = new ElapsedTime();
+    // Never reset per loop: absolute time base for integral window timestamps.
+    private final ElapsedTime clock = new ElapsedTime();
 
     private static final double INTEGRAL_WINDOW_SECONDS = 3.0;
 
@@ -112,7 +115,7 @@ public class PIDFController {
 
         if (useTimer) {
 
-            double now = timer.seconds();
+            double now = clock.seconds();
 
             double contribution = error * dt;
 
@@ -165,5 +168,6 @@ public class PIDFController {
         integralWindow.clear();
 
         timer.reset();
+        clock.reset();
     }
 }

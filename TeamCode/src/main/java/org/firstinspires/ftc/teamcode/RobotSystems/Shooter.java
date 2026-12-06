@@ -20,9 +20,9 @@ public class Shooter {
 
     public Shooter(HardwareMap hardwareMap) {
 
-        shooterMotorLeft = hardwareMap.get(DcMotorEx.class, "motor 1");
+        shooterMotorLeft = hardwareMap.get(DcMotorEx.class, "shootLeft");
 
-        shooterMotorRight = hardwareMap.get(DcMotorEx.class, "motor 2");
+        shooterMotorRight = hardwareMap.get(DcMotorEx.class, "shootRight");
 
         shooterMotorLeft.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         shooterMotorRight.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);

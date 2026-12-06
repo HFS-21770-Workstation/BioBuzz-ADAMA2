@@ -1,21 +1,17 @@
 package org.firstinspires.ftc.teamcode.RobotSystems;
 
-import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 
 public class Intake {
     DcMotor intakeMotor;
-    CRServo hovala;
+
     Servo stopper;
 
     public Intake(HardwareMap hardwareMap){
-        intakeMotor = hardwareMap.dcMotor.get("IntakeMotor");
-        hovala = hardwareMap.crservo.get("hovala");
+        intakeMotor = hardwareMap.dcMotor.get("intakeMotor");
         stopper = hardwareMap.servo.get("stopper");
-        hovala.setDirection(DcMotorSimple.Direction.REVERSE);
         stopper.setPosition(0);
     }
     public void startIntake(){
@@ -29,20 +25,14 @@ public class Intake {
         intakeMotor.setPower(-1);
     }
 
-    public void stopperUp(){
-        stopper.setPosition(0.6);
-    }
-
-    public void stopperDown(){
+    public void stopperOpen(){
         stopper.setPosition(0);
     }
 
-    public void hovalaOn(){
-        hovala.setPower(1);
+    public void stopperClose(){
+        stopper.setPosition(0.167);
     }
-    public void hovalaOff(){
-        hovala.setPower(0);
-    }
+
 
 
 

@@ -18,9 +18,14 @@ public class AutoAimConfig {
     // "AIMED" when |tx - txOffset| below this
     public static double toleranceDeg = 2.0;
 
-    // Aim trim, degrees. Positive = robot points a bit LEFT of the CELL.
-    // Use only for shooter bias; camera position is handled below.
+    // Which way the shooter fires relative to Pedro's forward, degrees.
+    // 180 = shoots out of the robot's back (same side as the Limelight).
+    public static double shooterAngleDeg = 180.0;
+
+    // Starting aim offset, degrees. Positive = robot points a bit LEFT of the CELL.
+    // Changed live in the TeleOp with D-pad left/right.
     public static double txOffsetDeg = 0.0;
+    public static double aimOffsetStepDeg = 1.0;
 
     // ---------- Limelight position on the robot ----------
     // Measured from the robot CENTER (Pedro's pose point), inches.
@@ -29,8 +34,13 @@ public class AutoAimConfig {
     public static double camUpIn = 10.0;    // lens height above the floor
     public static double camPitchDeg = 20.0; // tilted up = positive
     public static double camYawDeg = 0.0;    // turned left = positive
+    // Distance scale correction (tag size / lens). Set by auto-calibration.
+    public static double camScale = 1.0;
     // Safety switch if left/right comes out mirrored in calibration
     public static boolean invertCamX = false;
+    // The camera values above are overwritten at init by the saved
+    // auto-calibration (Limelight Auto Calibration OpMode), if one exists.
+    public static boolean loadSavedCameraCalibration = true;
 
     // ---------- Field model (Pedro field coordinates, inches) ----------
     // Manual §9.6 / Fig 9-10, 9-17: HIVE structure at field center,
@@ -76,19 +86,8 @@ public class AutoAimConfig {
     // When the camera loses the CELL, aim at its field position via Pinpoint
     public static boolean odometryFallback = true;
 
-    // false = shooter runs at fixed fallbackRPM (testing aim only)
-    public static boolean autoRPMEnabled = false;
-
-    // Shooter RPM vs horizontal distance (cm). Fill with measured values.
-    public static double d1 = 100, rpm1 = 1000;
-    public static double d2 = 150, rpm2 = 1100;
-    public static double d3 = 200, rpm3 = 1200;
-    public static double d4 = 250, rpm4 = 1300;
-    public static double d5 = 300, rpm5 = 1400;
-
-    public static double minRPM = 800;
-    public static double maxRPM = 2000;
-    public static double fallbackRPM = 1200;
+    // Shooter speed (fixed)
+    public static double shooterRPM = 1300;
 
     // Both wheels within this percent of target RPM counts as "at speed"
     public static double rpmTolerancePercent = 3.0;

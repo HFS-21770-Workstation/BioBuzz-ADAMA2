@@ -251,14 +251,74 @@ public class AprilTagSystem {
         double u1 = f * Math.sin(pitch) + u * Math.cos(pitch);
 
         double yaw = Math.toRadians(AutoAimConfig.camYawDeg);
-        double f2 = f1 * Math.cos(yaw) - l * Math.sin(yaw);
-        double l2 = f1 * Math.sin(yaw) + l * Math.cos(yaw);
+        double k = AutoAimConfig.camScale;
+        double f2 = k * (f1 * Math.cos(yaw) - l * Math.sin(yaw));
+        double l2 = k * (f1 * Math.sin(yaw) + l * Math.cos(yaw));
 
         return new double[]{
                 f2 + AutoAimConfig.camForwardIn,
                 l2 + AutoAimConfig.camLeftIn,
-                u1 + AutoAimConfig.camUpIn
+                k * u1 + AutoAimConfig.camUpIn
         };
+    }
+
+    /**
+     * Raw camera-space center of one cluster, inches {x right, y down, z fwd, tagCount}
+     * (invertCamX applied). Null if fewer than minTags of its tags are visible.
+     * Used by the auto-calibration.
+     */
+    public double[] rawCluster(HiveColor color, boolean audienceSide, int minTags) {
+        LLResult result = latestResult;
+        if (result == null || !result.isValid()) return null;
+
+        int firstId = (color == HiveColor.RED)
+                ? (audienceSide ? 34 : 30)
+                : (audienceSide ? 38 : 42);
+
+        double x = 0, y = 0, z = 0;
+        int n = 0;
+        for (LLResultTypes.FiducialResult tag : result.getFiducialResults()) {
+            int id = tag.getFiducialId();
+            if (id < firstId || id > firstId + 3) continue;
+            Position p = tag.getTargetPoseCameraSpace().getPosition();
+            x += p.unit.toInches(p.x);
+            y += p.unit.toInches(p.y);
+            z += p.unit.toInches(p.z);
+            n++;
+        }
+        if (n < minTags) return null;
+        x /= n;
+        if (AutoAimConfig.invertCamX) x = -x;
+        return new double[]{x, y / n, z / n, n};
+    }
+
+    /**
+     * Raw camera-space position of each visible tag of one cluster, inches:
+     * list of {id, x right, y down, z fwd} (invertCamX applied).
+     */
+    public List<double[]> rawTags(HiveColor color, boolean audienceSide) {
+        List<double[]> out = new ArrayList<>();
+        LLResult result = latestResult;
+        if (result == null || !result.isValid()) return out;
+
+        int firstId = (color == HiveColor.RED)
+                ? (audienceSide ? 34 : 30)
+                : (audienceSide ? 38 : 42);
+
+        for (LLResultTypes.FiducialResult tag : result.getFiducialResults()) {
+            int id = tag.getFiducialId();
+            if (id < firstId || id > firstId + 3) continue;
+            Position p = tag.getTargetPoseCameraSpace().getPosition();
+            double x = p.unit.toInches(p.x);
+            if (AutoAimConfig.invertCamX) x = -x;
+            out.add(new double[]{id, x, p.unit.toInches(p.y), p.unit.toInches(p.z)});
+        }
+        return out;
+    }
+
+    /** Unique id of the latest frame (Control Hub receive time, ns), or -1. */
+    public long frameId() {
+        return latestResult == null ? -1 : latestResult.getControlHubTimeStampNanos();
     }
 
     public static double wrap(double a) {

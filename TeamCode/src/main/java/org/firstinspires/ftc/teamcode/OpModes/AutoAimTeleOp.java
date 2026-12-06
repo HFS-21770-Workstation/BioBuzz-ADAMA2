@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Gamepad;
 
 import org.firstinspires.ftc.teamcode.Config.AutoAimConfig;
+import org.firstinspires.ftc.teamcode.Config.CameraCalibrationStore;
 import org.firstinspires.ftc.teamcode.Config.ShooterConfig;
 import org.firstinspires.ftc.teamcode.RobotSystems.AprilTagSystem;
 import org.firstinspires.ftc.teamcode.RobotSystems.AprilTagSystem.CellChoice;
@@ -23,13 +24,13 @@ import org.firstinspires.ftc.teamcode.RobotSystems.AprilTagSystem.HiveTarget;
 import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
-import org.firstinspires.ftc.teamcode.Util.calculateShootPower;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
  * Controls (gamepad1):
- *   Right bumper (hold) - auto-aim at our HIVE's upward CELL + RPM from distance
- *   D-pad left/right/down - lock audience CELL / far CELL / back to auto
+ *   Right bumper (hold) - auto-aim the shooter at our HIVE's upward CELL
+ *   D-pad left/right - aim a bit more left / right, down - reset aim offset
+ *   D-pad up - cycle CELL lock: auto / audience / far
  *   A - intake on/off, X - stopper, Y - shooter on/off
  *   B - hold still: average camera frames, set Pedro x, y and heading
  * Init: D-pad left = RED, right = BLUE.
@@ -41,6 +42,7 @@ public class AutoAimTeleOp extends OpMode {
     private Intake intake;
     private Shooter shooter;
     private AprilTagSystem aprilTag;
+    private boolean calibLoaded = false;
     private TelemetryManager panelsTelemetry;
     private FieldManager field;
 
@@ -69,8 +71,8 @@ public class AutoAimTeleOp extends OpMode {
     private String aimSource = "-";
     private Double desiredHeading = null; // radians, where auto-aim wants to point
 
-    private calculateShootPower rpmCurve;
-    private String rpmCurveKey = "";
+    // Aim offset set live with the D-pad (degrees, left = positive)
+    private double aimOffsetDeg = AutoAimConfig.txOffsetDeg;
 
     private boolean isIntake = false;
     private boolean isStopper = false;
@@ -85,6 +87,7 @@ public class AutoAimTeleOp extends OpMode {
         follower = Constants.create(hardwareMap);
         intake = new Intake(hardwareMap);
         shooter = new Shooter(hardwareMap);
+        calibLoaded = CameraCalibrationStore.load();
         aprilTag = new AprilTagSystem(hardwareMap);
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
 
@@ -307,9 +310,24 @@ public class AutoAimTeleOp extends OpMode {
             isShooter = !isShooter;
         }
         boolean forceSnap = gp.b && !previous.b;
-        if (gp.dpad_left && !previous.dpad_left) cellChoice = CellChoice.AUDIENCE;
-        if (gp.dpad_right && !previous.dpad_right) cellChoice = CellChoice.FAR;
-        if (gp.dpad_down && !previous.dpad_down) cellChoice = CellChoice.AUTO;
+        // D-pad left/right: nudge where the robot aims; down: reset
+        if (gp.dpad_left && !previous.dpad_left) {
+            aimOffsetDeg += AutoAimConfig.aimOffsetStepDeg;
+            gamepad1.rumble(0.3, 0.3, 80);
+        }
+        if (gp.dpad_right && !previous.dpad_right) {
+            aimOffsetDeg -= AutoAimConfig.aimOffsetStepDeg;
+            gamepad1.rumble(0.3, 0.3, 80);
+        }
+        if (gp.dpad_down && !previous.dpad_down) {
+            aimOffsetDeg = 0;
+            gamepad1.rumbleBlips(2);
+        }
+        // D-pad up: cycle which CELL to lock (auto / audience / far)
+        if (gp.dpad_up && !previous.dpad_up) {
+            cellChoice = cellChoice == CellChoice.AUTO ? CellChoice.AUDIENCE
+                    : cellChoice == CellChoice.AUDIENCE ? CellChoice.FAR : CellChoice.AUTO;
+        }
 
         // ---------- Vision ----------
         aprilTag.update();
@@ -323,7 +341,9 @@ public class AutoAimTeleOp extends OpMode {
         double turn = gp.right_stick_x;
 
         // Aim trim (left = positive)
-        double trimRad = Math.toRadians(AutoAimConfig.txOffsetDeg);
+        double trimRad = Math.toRadians(aimOffsetDeg);
+        // The SHOOTER (not Pedro's forward) must point at the CELL
+        double shooterRad = Math.toRadians(AutoAimConfig.shooterAngleDeg);
 
         // ---------- Relocalization: camera corrects Pedro x/y ----------
         relocalizedThisLoop = false;
@@ -373,10 +393,10 @@ public class AutoAimTeleOp extends OpMode {
         // from robot CENTER to the CELL, not from the camera
         if (target != null) {
             desiredHeading = AprilTagSystem.wrap(
-                    pose.heading() + Math.toRadians(target.bearingDeg) + trimRad);
+                    pose.heading() + Math.toRadians(target.bearingDeg) + trimRad - shooterRad);
         } else if (AutoAimConfig.odometryFallback) {
             desiredHeading = AprilTagSystem.wrap(
-                    Math.atan2(aimY - pose.y(), aimX - pose.x()) + trimRad);
+                    Math.atan2(aimY - pose.y(), aimX - pose.x()) + trimRad - shooterRad);
         } else {
             desiredHeading = null;
         }
@@ -427,14 +447,7 @@ public class AutoAimTeleOp extends OpMode {
         recordPose();
 
         // ---------- Shooter ----------
-        double targetRPM = AutoAimConfig.fallbackRPM;
-        if (AutoAimConfig.autoRPMEnabled && aiming && target != null) {
-            calculateShootPower curve = getRpmCurve();
-            if (curve != null) {
-                targetRPM = clamp(curve.calculateVelocity(target.distanceCm),
-                        AutoAimConfig.minRPM, AutoAimConfig.maxRPM);
-            }
-        }
+        double targetRPM = AutoAimConfig.shooterRPM;
 
         if (isShooter) {
             shooter.setVelocityLeft(targetRPM,
@@ -474,8 +487,10 @@ public class AutoAimTeleOp extends OpMode {
         wasAimed = aimed;
 
         // ---------- Telemetry ----------
+        panelsTelemetry.addData("Camera calibration", calibLoaded ? "loaded from robot" : "using Panels values");
         panelsTelemetry.addData("Alliance", alliance);
         panelsTelemetry.addData("Cell mode", cellChoice);
+        panelsTelemetry.addData("Aim offset deg", aimOffsetDeg);
         panelsTelemetry.addData("Cell",
                 target == null ? "none" : (target.audienceSide ? "audience" : "far"));
         panelsTelemetry.addData("Tags", target == null ? 0 : target.tagCount);
@@ -567,27 +582,6 @@ public class AutoAimTeleOp extends OpMode {
         if (shooter != null) shooter.stopShooter();
         if (intake != null) intake.stopIntake();
         if (aprilTag != null) aprilTag.stop();
-    }
-
-    /** Rebuilds the polynomial only when the config table changes. */
-    private calculateShootPower getRpmCurve() {
-        String key = AutoAimConfig.d1 + "," + AutoAimConfig.rpm1 + ","
-                + AutoAimConfig.d2 + "," + AutoAimConfig.rpm2 + ","
-                + AutoAimConfig.d3 + "," + AutoAimConfig.rpm3 + ","
-                + AutoAimConfig.d4 + "," + AutoAimConfig.rpm4 + ","
-                + AutoAimConfig.d5 + "," + AutoAimConfig.rpm5;
-
-        if (!key.equals(rpmCurveKey)) {
-            rpmCurve = new calculateShootPower.Builder()
-                    .addSample(AutoAimConfig.d1, AutoAimConfig.rpm1)
-                    .addSample(AutoAimConfig.d2, AutoAimConfig.rpm2)
-                    .addSample(AutoAimConfig.d3, AutoAimConfig.rpm3)
-                    .addSample(AutoAimConfig.d4, AutoAimConfig.rpm4)
-                    .addSample(AutoAimConfig.d5, AutoAimConfig.rpm5)
-                    .build();
-            rpmCurveKey = key;
-        }
-        return rpmCurve;
     }
 
     private static double clamp(double v, double lo, double hi) {

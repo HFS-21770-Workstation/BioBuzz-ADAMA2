@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.Config.AutoAimConfig;
+import org.firstinspires.ftc.teamcode.Config.CameraCalibrationStore;
 import org.firstinspires.ftc.teamcode.RobotSystems.AprilTagSystem;
 import org.firstinspires.ftc.teamcode.RobotSystems.AprilTagSystem.HiveTarget;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
@@ -30,10 +31,12 @@ import org.firstinspires.ftc.teamcode.Util.HiveColor;
 public class LimelightCalibration extends OpMode {
 
     private AprilTagSystem aprilTag;
+    private boolean calibLoaded = false;
     private TelemetryManager panels;
 
     @Override
     public void init() {
+        calibLoaded = CameraCalibrationStore.load();
         aprilTag = new AprilTagSystem(hardwareMap);
         panels = PanelsTelemetry.INSTANCE.getTelemetry();
     }
@@ -45,6 +48,7 @@ public class LimelightCalibration extends OpMode {
         double h = Math.toRadians(AutoAimConfig.calibHeadingDeg);
         double c = Math.cos(h), s = Math.sin(h);
 
+        panels.addData("Camera calibration", calibLoaded ? "loaded from robot" : "using Panels values");
         panels.addData("Calib pose", String.format("%.1f, %.1f, %.0f deg",
                 AutoAimConfig.calibX, AutoAimConfig.calibY, AutoAimConfig.calibHeadingDeg));
 

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.Util;
 import com.bylazar.field.FieldManager;
 import com.bylazar.field.PanelsField;
 import com.pedropathing.math.Pose;
+import com.pedropathing.paths.Path;
 
 import org.firstinspires.ftc.teamcode.RobotSystems.AutoAim;
 import org.firstinspires.ftc.teamcode.RobotSystems.HiveField;
@@ -18,6 +19,37 @@ public class FieldDrawer {
     public FieldDrawer() {
         field = PanelsField.INSTANCE.getField();
         field.setOffsets(PanelsField.INSTANCE.getPresets().getPEDRO_PATHING());
+    }
+
+    /**
+     * Autonomous view: every path as a line (one color each), dots at their
+     * ends, and the robot. Coordinates are the paths' own (field) coordinates.
+     */
+    public void drawPaths(Pose robot, Path... paths) {
+        String[] colors = {"#1D9E75", "#EF9F27", "#7F77DD", "#D4537E"};
+        for (int i = 0; i < paths.length; i++) {
+            String color = colors[i % colors.length];
+            field.setStyle(CLEAR, color, 1.5);
+            Pose previous = paths[i].get(0);
+            for (int k = 1; k <= 30; k++) {
+                Pose next = paths[i].get(k / 30.0);
+                field.moveCursor(previous.x(), previous.y());
+                field.line(next.x(), next.y());
+                previous = next;
+            }
+            field.setStyle(color, color, 1);
+            field.moveCursor(previous.x(), previous.y());
+            field.circle(2);
+        }
+
+        field.setStyle(CLEAR, "#E24B4A", 1.5);
+        field.moveCursor(robot.x(), robot.y());
+        field.circle(ROBOT_RADIUS_IN);
+        field.moveCursor(robot.x(), robot.y());
+        field.line(robot.x() + ROBOT_RADIUS_IN * 1.6 * Math.cos(robot.heading()),
+                robot.y() + ROBOT_RADIUS_IN * 1.6 * Math.sin(robot.heading()));
+
+        field.update();
     }
 
     /** Pose and aim point come in Pedro coordinates; drawn in field coordinates. */

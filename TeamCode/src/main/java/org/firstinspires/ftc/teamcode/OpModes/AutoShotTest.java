@@ -52,7 +52,7 @@ public class AutoShotTest extends OpMode {
     private TelemetryManager panels;
 
     private HiveColor alliance = HiveColor.RED;
-    private boolean isShooter = false, isIntake = false, isStopper = false;
+    private boolean isShooter = false, isIntake = false, isStopperOpen = false;
     private boolean wasReady = false;
 
     private final List<String> log = new ArrayList<>();
@@ -119,8 +119,8 @@ public class AutoShotTest extends OpMode {
             if (isIntake) intake.startIntake(); else intake.stopIntake();
         }
         if (gp.x && !previous.x) {
-            isStopper = !isStopper;
-            if (isStopper) intake.stopperClose(); else intake.stopperOpen();
+            isStopperOpen = !isStopperOpen;
+            if (isStopperOpen) intake.stopperOpen(); else intake.stopperClose();
         }
         if (isShooter) shooter.setRPM(rpm); else shooter.stopShooter();
 

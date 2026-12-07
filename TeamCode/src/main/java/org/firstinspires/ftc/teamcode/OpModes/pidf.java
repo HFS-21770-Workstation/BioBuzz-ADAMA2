@@ -96,9 +96,9 @@ public class pidf extends OpMode {
         if (combined.x && !previousX) {
 
             if (!isStoop) {
-                intake.stopperClose();
-            } else {
                 intake.stopperOpen();
+            } else {
+                intake.stopperClose();
             }
 
             isStoop = !isStoop;

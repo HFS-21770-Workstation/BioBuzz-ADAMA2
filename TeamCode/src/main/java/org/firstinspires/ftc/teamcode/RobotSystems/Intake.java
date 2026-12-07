@@ -25,12 +25,14 @@ public class Intake {
         intakeMotor.setPower(-1);
     }
 
+    /** Lets the balls through to the shooter. */
     public void stopperOpen(){
-        stopper.setPosition(0);
+        stopper.setPosition(0.167);
     }
 
+    /** Blocks the balls (also the position at init). */
     public void stopperClose(){
-        stopper.setPosition(0.167);
+        stopper.setPosition(0);
     }
 
 

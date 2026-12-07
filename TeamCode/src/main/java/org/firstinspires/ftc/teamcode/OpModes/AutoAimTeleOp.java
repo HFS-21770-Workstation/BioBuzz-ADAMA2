@@ -31,7 +31,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   D-pad left/right - aim a bit more left / right, Back - reset aim offset
  *   D-pad up/down - shooter +100 / -100 RPM
  *   Left bumper - cycle CELL lock: auto / audience / far
- *   A - intake on/off, X - stopper, Y - shooter on/off
+ *   A - intake on/off, X - stopper, Y - shooter on/off (intake runs with it)
  *   B - hold still: average camera frames, set x, y and heading
  * Init: D-pad left = RED, right = BLUE.
  */
@@ -57,7 +57,7 @@ public class AutoAimTeleOp extends OpMode {
     private double aimDeltaDeg = 0;
 
     private boolean isIntake = false;
-    private boolean isStopper = false;
+    private boolean isStopperOpen = false;
     private boolean isShooter = false;
     private boolean wasAimed = false;
     private boolean wasAtSpeed = false;
@@ -145,6 +145,9 @@ public class AutoAimTeleOp extends OpMode {
             shooter.stopShooter();
         }
 
+        // Intake: on with A, and always on while the shooter is on
+        if (isIntake || isShooter) intake.startIntake(); else intake.stopIntake();
+
         boolean atSpeed = isShooter && shooter.isAtSpeed(targetRPM, AutoAimConfig.rpmTolerancePercent);
         boolean aimed = aiming && autoAim.isOnTarget(pose) && atSpeed;
 
@@ -170,11 +173,10 @@ public class AutoAimTeleOp extends OpMode {
     private void handleButtons(Gamepad gp) {
         if (gp.a && !previous.a) {
             isIntake = !isIntake;
-            if (isIntake) intake.startIntake(); else intake.stopIntake();
         }
         if (gp.x && !previous.x) {
-            isStopper = !isStopper;
-            if (isStopper) intake.stopperClose(); else intake.stopperOpen();
+            isStopperOpen = !isStopperOpen;
+            if (isStopperOpen) intake.stopperOpen(); else intake.stopperClose();
         }
         if (gp.y && !previous.y) {
             isShooter = !isShooter;
@@ -257,7 +259,7 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("Right RPM", shooter.getVelocityRight());
         panelsTelemetry.addData("At speed", atSpeed);
         panelsTelemetry.addData("Shooter", isShooter);
-        panelsTelemetry.addData("Intake", isIntake);
+        panelsTelemetry.addData("Intake", isIntake || isShooter);
         panelsTelemetry.addData("AIMED", aimed);
         panelsTelemetry.update(telemetry);
     }

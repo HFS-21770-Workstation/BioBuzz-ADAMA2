@@ -70,7 +70,7 @@ public class ShotTuning extends OpMode {
 
     private HiveColor alliance = HiveColor.RED;
     private double rpm;
-    private boolean isShooter = false, isIntake = false, isStopper = false;
+    private boolean isShooter = false, isIntake = false, isStopperOpen = false;
     private boolean wasAtSpeed = false;
     private double aimDeltaDeg = 0; // + = shot goes left
     private String lastAction = "";
@@ -172,8 +172,8 @@ public class ShotTuning extends OpMode {
             if (isIntake) intake.startIntake(); else intake.stopIntake();
         }
         if (gp.x && !previous.x) {
-            isStopper = !isStopper;
-            if (isStopper) intake.stopperClose(); else intake.stopperOpen();
+            isStopperOpen = !isStopperOpen;
+            if (isStopperOpen) intake.stopperOpen(); else intake.stopperClose();
         }
 
         if (gp.left_bumper && !previous.left_bumper) {

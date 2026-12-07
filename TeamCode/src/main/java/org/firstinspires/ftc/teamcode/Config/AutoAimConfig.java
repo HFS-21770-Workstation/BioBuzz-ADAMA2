@@ -115,7 +115,17 @@ public class AutoAimConfig {
     // When the camera loses the CELL, aim at its field position via Pinpoint
     public static boolean odometryFallback = true;
 
-    // Shooter speed (fixed)
+    // true = RPM from the distance table below, false = always shooterRPM
+    public static boolean rpmByDistance = true;
+    // Distance to the CELL (inches) -> RPM. Measured with Shot Tuning (41-58 in).
+    public static double shotDist1 = 41.5, shotRpm1 = 1425;
+    public static double shotDist2 = 44.0, shotRpm2 = 1350;
+    public static double shotDist3 = 48.0, shotRpm3 = 1300;
+    public static double shotDist4 = 58.0, shotRpm4 = 1300;
+    // The curve's result is never outside these
+    public static double shotMinRPM = 1000, shotMaxRPM = 1800;
+
+    // Used when no distance is known yet (or rpmByDistance = false)
     public static double shooterRPM = 1300;
     // D-pad up adds this much each press
     public static double rpmStep = 100;

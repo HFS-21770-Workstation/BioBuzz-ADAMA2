@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
 import org.firstinspires.ftc.teamcode.Util.FieldDrawer;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
+import org.firstinspires.ftc.teamcode.Util.ShotTable;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -51,6 +52,7 @@ public class AutoAimTeleOp extends OpMode {
 
     // D-pad changes, added on top of the Panels values (so both work live)
     private double rpmDelta = 0;
+    private Double shotDistanceIn = null; // filtered distance to the CELL
     private double aimDeltaDeg = 0;
 
     private boolean isIntake = false;
@@ -131,7 +133,11 @@ public class AutoAimTeleOp extends OpMode {
         pose = localizer.getPose();
 
         // ---------- Shooter ----------
-        double targetRPM = Math.max(0, AutoAimConfig.shooterRPM + rpmDelta);
+        updateShotDistance(target, pose);
+        double baseRPM = AutoAimConfig.rpmByDistance && shotDistanceIn != null
+                ? ShotTable.rpmFor(shotDistanceIn)
+                : AutoAimConfig.shooterRPM;
+        double targetRPM = Math.max(0, baseRPM + rpmDelta);
         if (isShooter) {
             shooter.setRPM(targetRPM);
         } else {
@@ -158,6 +164,19 @@ public class AutoAimTeleOp extends OpMode {
         fieldDrawer.draw(pose, alliance, autoAim);
 
         previous.copy(gp);
+    }
+
+    /** Camera distance when the CELL is visible, else from the field pose; smoothed. */
+    private void updateShotDistance(HiveTarget target, Pose pose) {
+        double d;
+        if (target != null) {
+            d = target.distanceIn;
+        } else if (autoAim.hasSeenCell()) {
+            d = Math.hypot(autoAim.getAimX() - pose.x(), autoAim.getAimY() - pose.y());
+        } else {
+            return;
+        }
+        shotDistanceIn = shotDistanceIn == null ? d : shotDistanceIn + 0.2 * (d - shotDistanceIn);
     }
 
     private void handleButtons(Gamepad gp) {
@@ -243,6 +262,8 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("Camera vs odo in", localizer.getLastEstErr());
         panelsTelemetry.addData("Camera correction x/y/h", String.format("%.1f, %.1f, %.1f deg",
                 localizer.getOffsetX(), localizer.getOffsetY(), Math.toDegrees(localizer.getOffsetHeading())));
+        panelsTelemetry.addData("Shot distance in", shotDistanceIn == null ? "-"
+                : String.format("%.1f", shotDistanceIn));
         panelsTelemetry.addData("Target RPM", targetRPM);
         panelsTelemetry.addData("Left RPM", shooter.getVelocityLeft());
         panelsTelemetry.addData("Right RPM", shooter.getVelocityRight());

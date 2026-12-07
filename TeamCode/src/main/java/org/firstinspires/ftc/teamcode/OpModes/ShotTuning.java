@@ -41,7 +41,8 @@ import java.util.Locale;
  *
  * Controls (gamepad1):
  *   Left stick / right stick - drive / turn,  RB (hold) - auto-aim
- *   D-pad up/down - RPM +/- big step,  D-pad right/left - RPM +/- small step
+ *   D-pad up/down - RPM +/- 100,  right/left trigger - RPM +/- 25
+ *   D-pad left/right - move the aim left / right,  right stick click - reset aim
  *   Y - shooter on/off,  A - intake on/off,  X - stopper
  *   Left bumper - SAVE this distance + RPM,  Back - delete last saved
  *   B - hold still: set position from the camera
@@ -54,6 +55,7 @@ public class ShotTuning extends OpMode {
     public static double startRPM = 1300;
     public static double bigStep = 100;
     public static double smallStep = 25;
+    public static double aimStepDeg = 2;
 
     private static final File FILE = new File(AppUtil.FIRST_FOLDER, "shot_table.csv");
 
@@ -70,6 +72,7 @@ public class ShotTuning extends OpMode {
     private double rpm;
     private boolean isShooter = false, isIntake = false, isStopper = false;
     private boolean wasAtSpeed = false;
+    private double aimDeltaDeg = 0; // + = shot goes left
     private String lastAction = "";
 
     /** {distanceIn, rpm} */
@@ -118,7 +121,21 @@ public class ShotTuning extends OpMode {
         double cellY = target != null ? HiveField.cellY(target.audienceSide) : 0;
         localizer.update(target, HiveField.cellX(alliance), cellY, gp.b && !previous.b);
         Pose pose = localizer.getPose();
-        autoAim.update(target, alliance, pose, localizer.isLocked(), AutoAimConfig.txOffsetDeg,
+        // D-pad sides: move the aim a few degrees
+        if (gp.dpad_left && !previous.dpad_left) {
+            aimDeltaDeg += aimStepDeg;
+            gamepad1.rumble(0.3, 0.3, 80);
+        }
+        if (gp.dpad_right && !previous.dpad_right) {
+            aimDeltaDeg -= aimStepDeg;
+            gamepad1.rumble(0.3, 0.3, 80);
+        }
+        if (gp.right_stick_button && !previous.right_stick_button) {
+            aimDeltaDeg = 0;
+            gamepad1.rumbleBlips(2);
+        }
+        double aimOffsetDeg = AutoAimConfig.txOffsetDeg + aimDeltaDeg;
+        autoAim.update(target, alliance, pose, localizer.isLocked(), aimOffsetDeg,
                 follower.velocity().omega);
 
         // ---------- drive (RB = auto-aim) ----------
@@ -145,8 +162,8 @@ public class ShotTuning extends OpMode {
         // ---------- buttons ----------
         if (gp.dpad_up && !previous.dpad_up) rpm += bigStep;
         if (gp.dpad_down && !previous.dpad_down) rpm -= bigStep;
-        if (gp.dpad_right && !previous.dpad_right) rpm += smallStep;
-        if (gp.dpad_left && !previous.dpad_left) rpm -= smallStep;
+        if (gp.right_trigger > 0.5 && previous.right_trigger <= 0.5) rpm += smallStep;
+        if (gp.left_trigger > 0.5 && previous.left_trigger <= 0.5) rpm -= smallStep;
         rpm = Math.max(0, rpm);
 
         if (gp.y && !previous.y) isShooter = !isShooter;
@@ -191,6 +208,7 @@ public class ShotTuning extends OpMode {
         panels.addData("RPM left / right", String.format(Locale.US, "%.0f / %.0f",
                 shooter.getVelocityLeft(), shooter.getVelocityRight()));
         panels.addData("Shooter", isShooter ? (atSpeed ? "ON - at speed" : "ON - spinning up") : "OFF");
+        panels.addData("Aim offset deg", String.format(Locale.US, "%.1f (+ = left)", aimOffsetDeg));
         panels.addData("Aimed", autoAim.isOnTarget(pose));
         panels.addData("Loc state", localizer.getState());
         if (!lastAction.isEmpty()) panels.addData("Last", lastAction);

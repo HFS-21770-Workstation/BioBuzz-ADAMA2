@@ -5,17 +5,26 @@ import com.bylazar.configurables.annotations.Configurable;
 @Configurable
 public class AutoAimConfig {
 
-    // Heading lock (Pedro Controller.pid), error in radians
-    public static double headingKP = 3.0;
-    public static double headingKD = 0.15;
+    // Heading lock (Pedro Controller.pid), error in radians.
+    // kD damps with the robot's turn rate: raise it if it overshoots.
+    public static double headingKP = 2.0;
+    public static double headingKD = 0.25;
 
-    // Minimum turn power while outside tolerance (beats drivetrain friction)
-    public static double headingKS = 0.08;
+    // Minimum turn push to beat friction. Ramps in from 0 at the deadband
+    // to full at deadband + ksRampDeg, so it doesn't bang left-right.
+    public static double headingKS = 0.05;
+    public static double ksRampDeg = 4.0;
+
+    // Inside this error the turn is exactly 0 (stops the final hunting)
+    public static double aimDeadbandDeg = 0.75;
+
+    // Before localization locks, camera aim is low-pass filtered (0..1, lower = smoother)
+    public static double aimCameraSmoothing = 0.3;
 
     // Max turn power while aiming (1.0 = full speed)
     public static double maxTurn = 1.0;
 
-    // "AIMED" when |tx - txOffset| below this
+    // "AIMED" (rumble) when the aim error is below this
     public static double toleranceDeg = 2.0;
 
     // Which way the shooter fires relative to Pedro's forward, degrees.

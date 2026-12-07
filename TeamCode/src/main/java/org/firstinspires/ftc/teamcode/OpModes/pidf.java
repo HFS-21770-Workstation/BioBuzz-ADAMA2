@@ -116,21 +116,7 @@ public class pidf extends OpMode {
 
         if (ShooterConfig.shooterEnabled) {
 
-            shooter.setVelocityLeft(
-                    ShooterConfig.targetRPM,
-                    ShooterConfig.kP,
-                    ShooterConfig.kI,
-                    ShooterConfig.kD,
-                    ShooterConfig.kF
-            );
-
-            shooter.setVelocityRight(
-                    ShooterConfig.targetRPM,
-                    ShooterConfig.kP,
-                    ShooterConfig.kI,
-                    ShooterConfig.kD,
-                    ShooterConfig.kF
-            );
+            shooter.setRPM(ShooterConfig.targetRPM);
 
         } else {
             shooter.stopShooter();

@@ -1,0 +1,68 @@
+package org.firstinspires.ftc.teamcode.Util;
+
+import com.bylazar.field.FieldManager;
+import com.bylazar.field.PanelsField;
+import com.pedropathing.math.Pose;
+
+import org.firstinspires.ftc.teamcode.RobotSystems.AutoAim;
+
+/** Draws the robot, its heading, the aim point and the desired heading on the Panels field. */
+public class FieldDrawer {
+
+    private static final String CLEAR = PanelsField.INSTANCE.getTRANSPARENT();
+    private static final double ROBOT_RADIUS_IN = 9;
+
+    private final FieldManager field;
+
+    public FieldDrawer() {
+        field = PanelsField.INSTANCE.getField();
+        field.setOffsets(PanelsField.INSTANCE.getPresets().getPEDRO_PATHING());
+    }
+
+    public void draw(Pose p, HiveColor alliance, AutoAim aim) {
+        String allianceColor = alliance == HiveColor.RED ? "#E24B4A" : "#378ADD";
+        double aimX = aim.getAimX(), aimY = aim.getAimY();
+        Double targetHeading = aim.getTargetHeading();
+
+        // Aim point (CELL) - filled once the camera has seen it
+        field.setStyle(aim.hasSeenCell() ? "#EF9F27" : CLEAR, "#EF9F27", 1);
+        field.moveCursor(aimX, aimY);
+        field.circle(4);
+
+        // Aim line from robot to the point while RB is held
+        if (targetHeading != null) {
+            field.setStyle(CLEAR, "#7F77DD", 1);
+            field.moveCursor(p.x(), p.y());
+            field.line(aimX, aimY);
+        }
+
+        // Robot body
+        field.setStyle(CLEAR, allianceColor, 1.5);
+        field.moveCursor(p.x(), p.y());
+        field.circle(ROBOT_RADIUS_IN);
+
+        // Heading line
+        field.setStyle(CLEAR, allianceColor, 1.5);
+        field.moveCursor(p.x(), p.y());
+        field.line(p.x() + ROBOT_RADIUS_IN * 1.6 * Math.cos(p.heading()),
+                p.y() + ROBOT_RADIUS_IN * 1.6 * Math.sin(p.heading()));
+
+        // Desired heading: long green line with a dot at the tip.
+        // Bright while RB is held (Pedro is turning to it), faint otherwise.
+        Double aimAt = targetHeading != null ? targetHeading : aim.getDesiredHeading();
+        if (aimAt != null) {
+            String color = targetHeading != null ? "#1D9E75" : "#9FE1CB";
+            double len = ROBOT_RADIUS_IN * 3.5;
+            double tipX = p.x() + len * Math.cos(aimAt);
+            double tipY = p.y() + len * Math.sin(aimAt);
+            field.setStyle(CLEAR, color, 2);
+            field.moveCursor(p.x(), p.y());
+            field.line(tipX, tipY);
+            field.setStyle(color, color, 1);
+            field.moveCursor(tipX, tipY);
+            field.circle(1.5);
+        }
+
+        field.update();
+    }
+}

@@ -69,17 +69,16 @@ public class AutoAimConfig {
     public static double calibX = 72, calibY = 24, calibHeadingDeg = 90;
 
     // ---------- Start pose ----------
-    // Pedro starts at (startX, startY, startHeadingDeg). With 0, 0, 90:
-    //   put the robot in the field corner on the AUDIENCE + RED side,
-    //   shooter/camera side against the audience wall, one side against the
-    //   red-side wall, Pedro "forward" pointing into the field (away from the
-    //   audience). That is 90 deg in the field frame, so x/y stay aligned
-    //   with the field (x to the right as seen from the audience, y away).
+    // Pedro starts at (startX, startY, startHeadingDeg) = (0, 0, 90):
+    //   robot CENTER on the field center, Pedro "forward" pointing away from
+    //   the audience (shooter/camera side toward the audience). 90 deg keeps
+    //   x/y aligned with the field (x to the right as seen from the audience,
+    //   y away from it). So Pedro (0, 0) = field center.
     public static double startX = 0, startY = 0, startHeadingDeg = 90;
-    // Where the robot CENTER is at that start spot, in field coordinates
-    // (inches from the red-side wall / from the audience wall) = half the
-    // robot's width / half its length. Measure your robot!
-    public static double startSpotFieldX = 9, startSpotFieldY = 9;
+    // Where the robot center is at the start, in field coordinates
+    // (inches from the red/audience corner). Field center = 72, 72.
+    // For a corner start use half the robot width / length instead.
+    public static double startSpotFieldX = 72, startSpotFieldY = 72;
 
     // ---------- Relocalization: camera corrects Pedro's x/y ----------
     public static boolean relocalize = true;

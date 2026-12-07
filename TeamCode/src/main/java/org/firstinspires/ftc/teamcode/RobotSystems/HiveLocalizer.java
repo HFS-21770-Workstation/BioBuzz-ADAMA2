@@ -49,6 +49,8 @@ public class HiveLocalizer {
 
     public HiveLocalizer(Follower follower) {
         this.follower = follower;
+        // Default frame; the autonomous switches it after creating the localizer
+        HiveField.setPedroIsField(false);
     }
 
     /** Set the start pose (one Pinpoint write while the robot is still) and clear corrections. */

@@ -16,19 +16,31 @@ public final class HiveField {
 
     private HiveField() {}
 
+    // true = Pedro coordinates ARE field coordinates (autonomous paths).
+    // false = Pedro starts at (startX, startY) at the start spot (TeleOp).
+    private static boolean pedroIsField = false;
+
+    public static void setPedroIsField(boolean value) {
+        pedroIsField = value;
+    }
+
     public static double fieldToPedroX(double fieldX) {
+        if (pedroIsField) return fieldX;
         return fieldX - AutoAimConfig.startSpotFieldX + AutoAimConfig.startX;
     }
 
     public static double fieldToPedroY(double fieldY) {
+        if (pedroIsField) return fieldY;
         return fieldY - AutoAimConfig.startSpotFieldY + AutoAimConfig.startY;
     }
 
     public static double pedroToFieldX(double pedroX) {
+        if (pedroIsField) return pedroX;
         return pedroX + AutoAimConfig.startSpotFieldX - AutoAimConfig.startX;
     }
 
     public static double pedroToFieldY(double pedroY) {
+        if (pedroIsField) return pedroY;
         return pedroY + AutoAimConfig.startSpotFieldY - AutoAimConfig.startY;
     }
 

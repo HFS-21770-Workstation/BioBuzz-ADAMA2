@@ -5,6 +5,7 @@ import com.bylazar.field.PanelsField;
 import com.pedropathing.math.Pose;
 
 import org.firstinspires.ftc.teamcode.RobotSystems.AutoAim;
+import org.firstinspires.ftc.teamcode.RobotSystems.HiveField;
 
 /** Draws the robot, its heading, the aim point and the desired heading on the Panels field. */
 public class FieldDrawer {
@@ -19,9 +20,13 @@ public class FieldDrawer {
         field.setOffsets(PanelsField.INSTANCE.getPresets().getPEDRO_PATHING());
     }
 
-    public void draw(Pose p, HiveColor alliance, AutoAim aim) {
+    /** Pose and aim point come in Pedro coordinates; drawn in field coordinates. */
+    public void draw(Pose pedroPose, HiveColor alliance, AutoAim aim) {
         String allianceColor = alliance == HiveColor.RED ? "#E24B4A" : "#378ADD";
-        double aimX = aim.getAimX(), aimY = aim.getAimY();
+        Pose p = new Pose(HiveField.pedroToFieldX(pedroPose.x()),
+                HiveField.pedroToFieldY(pedroPose.y()), pedroPose.heading());
+        double aimX = HiveField.pedroToFieldX(aim.getAimX());
+        double aimY = HiveField.pedroToFieldY(aim.getAimY());
         Double targetHeading = aim.getTargetHeading();
 
         // Aim point (CELL) - filled once the camera has seen it

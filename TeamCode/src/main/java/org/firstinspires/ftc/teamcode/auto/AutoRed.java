@@ -36,9 +36,8 @@ public class AutoRed extends LinearOpMode {
     public static double spinUpTimeoutMs = 2500; // shoot anyway after this
     public static double pathTimeoutMs = 7000;   // don't get stuck on a path
 
-    // Wall clearance: turn this far from the wall, collect at this y (robot CENTER).
-    // y must be at least half the robot's width or it scrapes the wall.
-    public static double turnY = 16;
+    // Collecting line along the wall (robot CENTER). Below half the robot's
+    // width it scrapes the wall.
     public static double collectY = 8;
     // path2 speed limit, inches per second (full speed is about 60)
     public static double collectSpeed = 20;
@@ -91,9 +90,6 @@ public class AutoRed extends LinearOpMode {
         drive("path1", path1());
         shoot("shoot preload", path1, shot1HeadingDeg, shot1DistanceIn);
 
-        // Turn to the collecting heading away from the wall, before path2
-        turnTo("turn", 56, turnY, 180);
-
         // 2 + 3. Collect
         intake.startIntake();
         drive("path2 (intake)", path2());
@@ -116,22 +112,6 @@ public class AutoRed extends LinearOpMode {
         do {
             tick();
         } while (opModeIsActive() && follower.isBusy() && timer.milliseconds() < pathTimeoutMs);
-    }
-
-    /** Move/turn to a pose and wait until the heading is there (or 2 s). */
-    private void turnTo(String name, double x, double y, double headingDeg) {
-        if (!opModeIsActive()) return;
-        step = name;
-        Pose goal = poseFactory.of(x, y, headingDeg);
-        follower.hold(goal);
-        ElapsedTime timer = new ElapsedTime();
-        double error;
-        do {
-            tick();
-            error = goal.heading() - follower.pose().heading();
-            error = Math.atan2(Math.sin(error), Math.cos(error));
-        } while (opModeIsActive() && timer.milliseconds() < 2000
-                && (Math.abs(Math.toDegrees(error)) > 5 || Math.abs(follower.pose().y() - y) > 1.5));
     }
 
     /** Hold the spot at a fixed heading, spin up for the distance, then feed. */
@@ -191,11 +171,13 @@ public class AutoRed extends LinearOpMode {
     }
 
     public Path path2() {
-        // Already facing 180: keep that heading, drive slowly while collecting
-        Pose from = poseFactory.of(56, turnY, 180);
-        Pose control = poseFactory.of(40, collectY, 0);
-        return Paths.curve(from, control, collectEnd())
-                .linear(from, collectEnd())
+        // Turns from 270 to 180 during the first 40% of the path, then holds 180
+        Pose control = poseFactory.of(44.8265, collectY, 0);
+        Pose turnFrom = poseFactory.of(9, collectY, 270);
+        return Paths.curve(path1, control, collectEnd())
+                .heading(Interpolator.piecewise()
+                        .until(0.4, Interpolator.linear(turnFrom, collectEnd()))
+                        .until(1, Interpolator.linear(collectEnd(), collectEnd())))
                 .with(Constants.foresightConfig.maxVelocityConstraint.at(collectSpeed));
     }
 

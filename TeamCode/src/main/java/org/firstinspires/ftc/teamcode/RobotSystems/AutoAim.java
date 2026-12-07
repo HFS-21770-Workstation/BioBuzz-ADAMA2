@@ -35,6 +35,12 @@ public class AutoAim {
     private Double targetHeading = null;  // = desiredHeading while aiming, else null
     private String source = "-";
 
+    // Camera help on top of the Pedro aim: filtered difference between what
+    // the camera says and what the field pose says (radians)
+    private double cameraCorrection = 0;
+    private long lastFrameId = -1;
+    private long lastCameraNanos = 0;
+
     /** Start of the match: aim at our HIVE's center until a CELL is seen. */
     public void reset(HiveColor alliance) {
         aimX = HiveField.cellX(alliance);
@@ -42,13 +48,21 @@ public class AutoAim {
         seenCell = false;
         desiredHeading = null;
         targetHeading = null;
+        cameraCorrection = 0;
         headingController.reset();
+    }
+
+    /** Forget the camera correction (the position was just re-set with B). */
+    public void clearCameraCorrection() {
+        cameraCorrection = 0;
     }
 
     /** Compute where the robot should point. Call every loop. */
     public void update(HiveTarget target, HiveColor alliance, Pose pose,
-                       boolean localized, double aimOffsetDeg) {
+                       boolean localized, double aimOffsetDeg, double turnRateRad) {
         if (target != null) {
+            // The other CELL has its own geometry: start over
+            if (seenCell && target.audienceSide != lastCellAudience) cameraCorrection = 0;
             aimX = HiveField.cellX(alliance);
             aimY = HiveField.cellY(target.audienceSide);
             lastCellAudience = target.audienceSide;
@@ -71,9 +85,11 @@ public class AutoAim {
             }
             source = "camera";
         } else if (localized || (AutoAimConfig.odometryFallback && seenCell)) {
-            desiredHeading = AprilTagSystem.wrap(
-                    Math.atan2(aimY - pose.y(), aimX - pose.x()) + trim - shooter);
-            source = target != null ? "localized (camera on)" : "odometry";
+            double toCell = Math.atan2(aimY - pose.y(), aimX - pose.x());
+            updateCameraCorrection(target, pose, toCell, turnRateRad);
+            desiredHeading = AprilTagSystem.wrap(toCell
+                    + cameraCorrection * AutoAimConfig.aimCameraWeight + trim - shooter);
+            source = target != null ? "pedro + camera" : "odometry";
         } else if (AutoAimConfig.odometryFallback) {
             desiredHeading = AprilTagSystem.wrap(
                     Math.atan2(aimY - pose.y(), aimX - pose.x()) + trim - shooter);
@@ -82,6 +98,33 @@ public class AutoAim {
             desiredHeading = null;
             source = "-";
         }
+    }
+
+    /**
+     * While the camera sees the CELL, slowly learn how far the Pedro aim is
+     * from the camera's direction. Filtered, once per frame, and only while
+     * turning slowly (the image is a few tens of ms old), so camera noise
+     * doesn't make the robot hunt. Fades out after the camera is lost.
+     */
+    private void updateCameraCorrection(HiveTarget target, Pose pose,
+                                        double toCell, double turnRateRad) {
+        long now = System.nanoTime();
+        if (target == null) {
+            if (now - lastCameraNanos > AutoAimConfig.aimCameraHoldMs * 1_000_000L) {
+                cameraCorrection *= 0.97;
+            }
+            return;
+        }
+        lastCameraNanos = now;
+        if (target.frameId == lastFrameId) return;
+        lastFrameId = target.frameId;
+        if (Math.abs(Math.toDegrees(turnRateRad)) > AutoAimConfig.aimCameraMaxTurnDegPerSec) return;
+
+        double diff = AprilTagSystem.wrap(
+                pose.heading() + Math.toRadians(target.bearingDeg) - toCell);
+        if (Math.abs(Math.toDegrees(diff)) > AutoAimConfig.aimCameraGateDeg) return; // bad frame
+        cameraCorrection += AutoAimConfig.aimCameraGain
+                * AprilTagSystem.wrap(diff - cameraCorrection);
     }
 
     /**
@@ -135,4 +178,5 @@ public class AutoAim {
     public Double getDesiredHeading() { return desiredHeading; }
     public Double getTargetHeading() { return targetHeading; }
     public String getSource() { return source; }
+    public double getCameraCorrectionDeg() { return Math.toDegrees(cameraCorrection); }
 }

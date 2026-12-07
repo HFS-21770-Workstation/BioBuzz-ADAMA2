@@ -118,7 +118,8 @@ public class ShotTuning extends OpMode {
         double cellY = target != null ? HiveField.cellY(target.audienceSide) : 0;
         localizer.update(target, HiveField.cellX(alliance), cellY, gp.b && !previous.b);
         Pose pose = localizer.getPose();
-        autoAim.update(target, alliance, pose, localizer.isLocked(), AutoAimConfig.txOffsetDeg);
+        autoAim.update(target, alliance, pose, localizer.isLocked(), AutoAimConfig.txOffsetDeg,
+                follower.velocity().omega);
 
         // ---------- drive (RB = auto-aim) ----------
         double forward = -gp.left_stick_y;

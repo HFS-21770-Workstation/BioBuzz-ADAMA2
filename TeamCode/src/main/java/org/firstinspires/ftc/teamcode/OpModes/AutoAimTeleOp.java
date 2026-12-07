@@ -108,12 +108,17 @@ public class AutoAimTeleOp extends OpMode {
         double cellY = target != null ? HiveField.cellY(target.audienceSide) : 0;
         localizer.update(target, cellX, cellY, gp.b && !previous.b);
         rumbleForSnap(localizer.getSnapEvent());
+        if (localizer.getSnapEvent() == HiveLocalizer.SnapEvent.SNAPPED_FULL
+                || localizer.getSnapEvent() == HiveLocalizer.SnapEvent.SNAPPED_XY_ONLY) {
+            autoAim.clearCameraCorrection();
+        }
 
         Pose pose = localizer.getPose();
 
         // ---------- Aim + drive ----------
         double aimOffsetDeg = AutoAimConfig.txOffsetDeg + aimDeltaDeg;
-        autoAim.update(target, alliance, pose, localizer.isLocked(), aimOffsetDeg);
+        autoAim.update(target, alliance, pose, localizer.isLocked(), aimOffsetDeg,
+                follower.velocity().omega);
 
         boolean aiming = gp.right_bumper;
         double forward = -gp.left_stick_y;
@@ -223,6 +228,7 @@ public class AutoAimTeleOp extends OpMode {
         panelsTelemetry.addData("Distance in", target == null ? -1 : target.distanceIn);
         panelsTelemetry.addData("Tag-row heading deg", rowH == null ? "-" : String.format("%.1f", Math.toDegrees(rowH)));
         panelsTelemetry.addData("Aim source", autoAim.getSource());
+        panelsTelemetry.addData("Camera aim correction deg", autoAim.getCameraCorrectionDeg());
         panelsTelemetry.addData("Robot x/y", String.format("%.1f, %.1f", pose.x(), pose.y()));
         panelsTelemetry.addData("Heading deg", Math.toDegrees(pose.heading()));
         panelsTelemetry.addData("Aim point x/y", String.format("%.1f, %.1f", autoAim.getAimX(), autoAim.getAimY()));

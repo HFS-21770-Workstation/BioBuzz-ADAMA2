@@ -21,6 +21,18 @@ public class AutoAimConfig {
     // Before localization locks, camera aim is low-pass filtered (0..1, lower = smoother)
     public static double aimCameraSmoothing = 0.3;
 
+    // ---------- Camera help while aiming (on top of the Pedro aim) ----------
+    // How fast the correction follows the camera, per frame (0..1)
+    public static double aimCameraGain = 0.15;
+    // How much of it is applied: 0 = Pedro only, 1 = full camera direction
+    public static double aimCameraWeight = 1.0;
+    // Ignore frames that disagree with Pedro by more than this
+    public static double aimCameraGateDeg = 25;
+    // Don't learn while turning faster than this (camera latency)
+    public static double aimCameraMaxTurnDegPerSec = 45;
+    // Keep the correction this long after losing the tags, then fade it
+    public static long aimCameraHoldMs = 1000;
+
     // Max turn power while aiming (1.0 = full speed)
     public static double maxTurn = 1.0;
 

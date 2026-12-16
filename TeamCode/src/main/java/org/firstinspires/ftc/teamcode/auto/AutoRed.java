@@ -24,178 +24,158 @@ import org.firstinspires.ftc.teamcode.Util.ShotTable;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
- * RED autonomous (no camera, no auto-aim):
- *   1. drive to the shoot spot, shoot the preload
- *   2. drive to the wall (intake on), then collect along it slowly
- *   3. park (intake still on until parked)
+ * RED autonomous, one shot: shoot, collect at the wall, park.
  */
 @Configurable
 @Autonomous(name = "Auto RED", group = "Autonomous")
 public class AutoRed extends LinearOpMode {
 
-    // ---------- Settings (change live in Panels) ----------
+    // ===== Settings (can also be changed in Panels) =====
+    public static double feedMs = 4000;       // how long balls are fed into the shooter
+    public static double pathMaxMs = 7000;    // give up on a path after this
+    public static double arriveToleranceIn = 3; // how close counts as arrived
+    public static double waitAtWallMs = 1000;  // wait at the collect point
+    public static double shootDistanceIn = 44.7; // shot distance if the camera sees nothing (inches)
 
-    // Shot: robot heading. The shooter is on the back.
-    public static double shootHeadingDeg = 270;
-    // Distance to the CELL is measured by the Limelight; this is only used
-    // if the camera doesn't see the tags.
-    public static double shootDistanceIn = 44.7;
+    // ===== Points: (x, y, heading in degrees) =====
+    private final PoseFactory pose = PoseFactory.degrees();
 
-    // Timing
-    public static double feedTimeMs = 4000;   // how long balls are fed into the shooter
-    public static double spinUpMaxMs = 2500;  // shoot anyway after waiting this long
-    public static double pathMaxMs = 7000;    // give up on a path after this long
+    private final Pose start = pose.of(56, 9, 270);
+    private final Pose shot1 = pose.of(56, 14, 270);
 
-    // Wait at the end of the collect path (intake still on) before parking
-    public static double collectPauseMs = 1000;
+    private final Pose wallStart = pose.of(56, 14, 180);
+    private final Pose wallControl = pose.of(40, 7, 0);
+    private final Pose wall = pose.of(9, 7, 180);
 
-    // Speed limit while collecting along the wall, inches per second
-    // (full speed is about 60).
-    public static double collectSpeedInPerSec = 17;
+    private final Pose park = pose.of(12, 90, 270);
+    private final Pose parkControl1 = pose.of(37.7926, 15.1091, 0);
+    private final Pose parkControl2 = pose.of(19.1451, 54.3956, 0);
+    private final Pose face180 = pose.of(0, 0, 180); // only the heading is used
+    private final Pose face270 = pose.of(0, 0, 270); // only the heading is used
 
-    // ---------- Points ----------
+    // ===== Paths =====
+    // line = straight. curve = curve (the middle points "pull" it).
+    // constant = same heading all the way. linear = turns gradually from one heading to another.
+    private final Path path1 = Paths.line(start, shot1).linear(start, shot1);
 
-    private final PoseFactory poseFactory = PoseFactory.degrees();
+    private final Path path2 = Paths.curve(wallStart, wallControl, wall).constant(wall);
 
-    // Start and shoot spot (facing the audience wall, shooter toward the hive)
-    private final Pose startPose = poseFactory.of(56, 9, 270);
-    private final Pose shootSpot = poseFactory.of(56, 16, 270);
+    // Park: 180 at first, turns to 270 between 20% and 50% of the way
+    private final Path path3 = Paths.curve(wall, parkControl1, parkControl2, park).heading(
+            Interpolator.piecewise()
+                    .until(0.2, Interpolator.linear(face180, face180))
+                    .until(0.5, Interpolator.linear(face180, face270))
+                    .until(1, Interpolator.linear(face270, face270)));
 
-    // Approach path: curve to the wall (facing 180 the whole way)
-    private final Pose approachStartPose = poseFactory.of(56, 14, 180);
-    private final Pose approachControl1 = poseFactory.of(39.2201, 22, 0);
-    private final Pose approachControl2 = poseFactory.of(33, 24, 0);
-    private final Pose approachEndPose = poseFactory.of(25, 17.6, 180);
-
-    // Collect path: straight line along the wall, slow
-    private final Pose collectEndPose = poseFactory.of(11.48, 16.7, 180);
-
-    // Parking path: the robot turns from 180 to 270 on the way
-    private final Pose parkPose = poseFactory.of(12, 90, 270);
-    private final Pose parkControl1 = poseFactory.of(37.7926, 15.1091, 0);
-    private final Pose parkControl2 = poseFactory.of(19.1451, 54.3956, 0);
-    private final Pose parkFacing180 = poseFactory.of(12, 90, 180);
-    private final Pose parkFacing270 = poseFactory.of(12, 90, 270);
-
-    private Follower follower;
+    private Follower follower;   // driving (Pedro)
     private Intake intake;
     private Shooter shooter;
-    private AprilTagSystem aprilTag;
-    private FieldDrawer fieldDrawer;
-    private Path[] pathsToDraw;
-    private String currentStep = "init";
+    private AprilTagSystem camera;
+    private FieldDrawer drawer;  // field drawing in Panels
 
     @Override
     public void runOpMode() {
+        // ===== Setup (INIT) =====
         follower = Constants.create(hardwareMap);
         intake = new Intake(hardwareMap);
         shooter = new Shooter(hardwareMap);
         CameraCalibrationStore.load();
-        aprilTag = new AprilTagSystem(hardwareMap);
+        camera = new AprilTagSystem(hardwareMap);
+        drawer = new FieldDrawer();
 
-        follower.setPose(startPose);
+        follower.setPose(start);
         follower.update();
         intake.stopperClose();
 
-        fieldDrawer = new FieldDrawer();
-
-        // Show the planned paths on the Panels field already during INIT
+        // Until START: show the paths on the field
         while (!isStarted() && !isStopRequested()) {
-            pathsToDraw = allPaths();
-            fieldDrawer.drawPaths(startPose, pathsToDraw);
+            drawer.drawPaths(start, path1, path2, path3);
             telemetry.addLine("Auto RED ready");
             telemetry.update();
             sleep(100);
         }
         if (isStopRequested()) return;
-        pathsToDraw = allPaths();
 
-        // 1. Shoot the preload
-        drive("going to shoot spot", pathToShootSpot());
-        shoot("shooting", shootSpot, shootHeadingDeg, shootDistanceIn);
+        // ===== The autonomous: one line per action =====
+        drive(path1);              // to the shoot spot
+        shoot(shot1);              // shoot the preload
 
-        // 2. Approach the wall, then collect along it slowly (intake on for both)
-        intake.startIntake();
-        drive("approaching the wall", pathApproach());
-        drive("collecting", pathCollect());
-        pause("collecting - waiting", collectPauseMs);
+        intake.startIntake();      // collect
+        drive(path2);              // to the wall
+        waitMs(waitAtWallMs);
 
-        // 3. Park (intake keeps running the whole way)
-        drive("parking", pathPark());
+        drive(path3);              // park
 
-        // Parked: everything off, balls stay behind the closed stopper
+        // ===== End: turn everything off =====
         intake.stopIntake();
         shooter.stopShooter();
         follower.stop();
-        aprilTag.stop();
+        camera.stop();
     }
 
-    /** Follow one path until it finishes (or takes too long). */
-    private void drive(String stepName, Path path) {
+    // ===== Actions =====
+
+    /** Drive a path and wait until it ends. */
+    private void drive(Path path) {
         if (!opModeIsActive()) return;
-        currentStep = stepName;
         follower.follow(path);
         ElapsedTime timer = new ElapsedTime();
         do {
-            updateRobot();
+            update();
         } while (opModeIsActive() && follower.isBusy() && timer.milliseconds() < pathMaxMs);
     }
 
-    /** Stay where we are for a while (the follower keeps holding the end point). */
-    private void pause(String stepName, double ms) {
-        if (!opModeIsActive()) return;
-        currentStep = stepName;
+    /** Wait in place (milliseconds). */
+    private void waitMs(double ms) {
         ElapsedTime timer = new ElapsedTime();
         while (opModeIsActive() && timer.milliseconds() < ms) {
-            updateRobot();
+            update();
         }
     }
 
-    /**
-     * Hold the spot at a fixed heading, measure the distance to the CELL with the
-     * Limelight, spin up for that distance, then feed.
-     */
-    private void shoot(String stepName, Pose spot, double headingDeg, double fallbackDistanceIn) {
+    /** Hold the point and heading, spin up the shooter, and shoot. */
+    private void shoot(Pose spot) {
         if (!opModeIsActive()) return;
-        currentStep = stepName;
+
         intake.stopperClose();
-        intake.startIntake(); // runs for the whole shot (spin-up + feeding)
+        intake.startIntake();
+        follower.hold(spot);
 
-        double heading = Math.toRadians(headingDeg);
-        follower.hold(new Pose(spot.x(), spot.y(), heading));
+        double distance = shootDistanceIn;
+        double rpm = ShotTable.rpmFor(distance);
+        boolean cameraSaw = false;
 
-        Double measuredIn = null; // smoothed camera distance
-        double rpm = rpmFor(fallbackDistanceIn);
-
+        // Step 1: open the stopper only when the shooter is at speed, the robot is at
+        // the point and facing the right way. No time limit (the intake is already on).
         ElapsedTime timer = new ElapsedTime();
-        boolean readyToShoot = false;
-        while (opModeIsActive() && !readyToShoot && timer.milliseconds() < spinUpMaxMs) {
-            aprilTag.update();
-            HiveTarget target = aprilTag.getCell(HiveColor.RED, CellChoice.AUTO);
+        while (opModeIsActive()) {
+            camera.update();
+            HiveTarget target = camera.getCell(HiveColor.RED, CellChoice.AUTO);
             if (target != null) {
-                measuredIn = measuredIn == null
-                        ? target.distanceIn : measuredIn + 0.3 * (target.distanceIn - measuredIn);
+                // first reading is taken as is, later ones are smoothed
+                distance = cameraSaw ? distance + 0.3 * (target.distanceIn - distance) : target.distanceIn;
+                cameraSaw = true;
             }
-            double distanceIn = measuredIn != null ? measuredIn : fallbackDistanceIn;
-            rpm = rpmFor(distanceIn);
-            telemetry.addData("Shot distance in", "%.1f (%s)", distanceIn,
-                    measuredIn != null ? "camera" : "fixed - no tags seen");
-
+            rpm = ShotTable.rpmFor(distance);
             shooter.setRPM(rpm);
-            updateRobot();
-            double headingError = heading - follower.pose().heading();
-            headingError = Math.atan2(Math.sin(headingError), Math.cos(headingError));
-            readyToShoot = shooter.isAtSpeed(rpm, AutoAimConfig.rpmTolerancePercent)
-                    && Math.abs(Math.toDegrees(headingError)) < 3
-                    && timer.milliseconds() > 300;
+            update();
+
+            // heading error in degrees (-180 to 180)
+            double error = spot.heading() - follower.pose().heading();
+            error = Math.toDegrees(Math.atan2(Math.sin(error), Math.cos(error)));
+
+            boolean atSpeed = shooter.isAtSpeed(rpm, AutoAimConfig.rpmTolerancePercent);
+            boolean atPoint = Math.hypot(spot.x() - follower.pose().x(),
+                    spot.y() - follower.pose().y()) < arriveToleranceIn;
+            if (atSpeed && atPoint && Math.abs(error) < 3 && timer.milliseconds() > 300) break;
         }
 
-        // Feed the balls (RPM stays what it was when we got ready)
+        // Step 2: open the stopper and feed
         intake.stopperOpen();
         timer.reset();
-        while (opModeIsActive() && timer.milliseconds() < feedTimeMs) {
+        while (opModeIsActive() && timer.milliseconds() < feedMs) {
             shooter.setRPM(rpm);
-            updateRobot();
+            update();
         }
 
         intake.stopperClose();
@@ -203,49 +183,13 @@ public class AutoRed extends LinearOpMode {
         shooter.stopShooter();
     }
 
-    private double rpmFor(double distanceIn) {
-        return AutoAimConfig.rpmByDistance ? ShotTable.rpmFor(distanceIn) : AutoAimConfig.shooterRPM;
-    }
-
-    /** One loop: move the robot, draw it, show the numbers. */
-    private void updateRobot() {
+    /** Must run every loop, otherwise the robot does not move. */
+    private void update() {
         follower.update();
-        fieldDrawer.drawPaths(follower.pose(), pathsToDraw);
-        telemetry.addData("Step", currentStep);
+        drawer.drawPaths(follower.pose(), path1, path2, path3);
         telemetry.addData("x / y", "%.1f / %.1f", follower.pose().x(), follower.pose().y());
-        telemetry.addData("Heading deg", Math.toDegrees(follower.pose().heading()));
-        telemetry.addData("RPM L / R", "%.0f / %.0f",
-                shooter.getVelocityLeft(), shooter.getVelocityRight());
+        telemetry.addData("Heading", Math.toDegrees(follower.pose().heading()));
+        telemetry.addData("RPM", "%.0f / %.0f", shooter.getVelocityLeft(), shooter.getVelocityRight());
         telemetry.update();
-    }
-
-    // ---------- Paths ----------
-
-    public Path pathToShootSpot() {
-        return Paths.line(startPose, shootSpot).linear(startPose, shootSpot);
-    }
-
-    private Path[] allPaths() {
-        return new Path[]{pathToShootSpot(), pathApproach(), pathCollect(), pathPark()};
-    }
-
-    public Path pathApproach() {
-        // Heading is 180 along the whole path (the robot turns as it starts)
-        return Paths.curve(approachStartPose, approachControl1, approachControl2, approachEndPose)
-                .constant(approachEndPose);
-    }
-
-    public Path pathCollect() {
-        return Paths.line(approachEndPose, collectEndPose)
-                .constant(collectEndPose)
-                .with(Constants.foresightConfig.maxVelocityConstraint.at(collectSpeedInPerSec));
-    }
-
-    public Path pathPark() {
-        return Paths.curve(collectEndPose, parkControl1, parkControl2, parkPose).heading(
-                Interpolator.piecewise()
-                        .until(0.2, Interpolator.linear(parkFacing180, parkFacing180))
-                        .until(0.5, Interpolator.linear(parkFacing180, parkFacing270))
-                        .until(1, Interpolator.linear(parkFacing270, parkFacing270)));
     }
 }

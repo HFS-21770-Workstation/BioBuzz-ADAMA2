@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.OpModes;
 import com.bylazar.gamepad.PanelsGamepad;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
+import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
@@ -19,6 +20,7 @@ import org.firstinspires.ftc.teamcode.RobotSystems.HiveField;
 import org.firstinspires.ftc.teamcode.RobotSystems.HiveLocalizer;
 import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
+import org.firstinspires.ftc.teamcode.Util.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.Util.FieldDrawer;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
 import org.firstinspires.ftc.teamcode.Util.ShotDistance;
@@ -32,6 +34,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   D-pad up/down - shooter +100 / -100 RPM
  *   Left bumper - cycle CELL lock: auto / audience / far
  *   A - intake on/off, X - stopper, Y - shooter on/off (intake runs with it)
+ *   Right stick click - field-centric on/off, Left stick click - current direction = forward
  *   B - hold still: average camera frames, set x, y and heading
  * Init: D-pad left = RED, right = BLUE.
  */
@@ -44,6 +47,7 @@ public class AutoAimTeleOp extends OpMode {
     private AprilTagSystem aprilTag;
     private HiveLocalizer localizer;
     private final AutoAim autoAim = new AutoAim();
+    private final FieldCentricDrive fieldDrive = new FieldCentricDrive();
     private FieldDrawer fieldDrawer;
     private TelemetryManager panelsTelemetry;
     private boolean calibLoaded = false;
@@ -93,6 +97,7 @@ public class AutoAimTeleOp extends OpMode {
                 AutoAimConfig.startY,
                 Math.toRadians(AutoAimConfig.startHeadingDeg)));
         autoAim.reset(alliance);
+        fieldDrive.setForwardHeading(Math.toRadians(AutoAimConfig.startHeadingDeg));
     }
 
     @Override
@@ -124,10 +129,12 @@ public class AutoAimTeleOp extends OpMode {
                 follower.velocity().omega);
 
         boolean aiming = gp.right_bumper;
-        double forward = -gp.left_stick_y;
-        double strafe = gp.left_stick_x;
+        DrivePowers drive = fieldDrive.drive(-gp.left_stick_y, gp.left_stick_x, gp.right_stick_x,
+                pose.heading(), 1.0);
+        double forward = drive.forward();
+        double strafe = drive.strafe();
         Double aimTurn = autoAim.turn(aiming, follower, localizer, pose, forward, strafe);
-        follower.manual(forward, strafe, aimTurn != null ? aimTurn : gp.right_stick_x);
+        follower.manual(forward, strafe, aimTurn != null ? aimTurn : drive.turn());
 
         follower.update();
         localizer.recordPose();
@@ -190,6 +197,14 @@ public class AutoAimTeleOp extends OpMode {
             aimDeltaDeg -= AutoAimConfig.aimOffsetStepDeg;
             gamepad1.rumble(0.3, 0.3, 80);
         }
+        if (gp.right_stick_button && !previous.right_stick_button) {
+            fieldDrive.toggle();
+            gamepad1.rumbleBlips(fieldDrive.isEnabled() ? 2 : 1);
+        }
+        if (gp.left_stick_button && !previous.left_stick_button) {
+            fieldDrive.setForwardHeading(localizer.getPose().heading());
+            gamepad1.rumbleBlips(1);
+        }
         if (gp.back && !previous.back) {
             aimDeltaDeg = 0;
             gamepad1.rumbleBlips(2);
@@ -226,6 +241,7 @@ public class AutoAimTeleOp extends OpMode {
         Double rowH = target == null ? null : target.rowHeadingRad();
 
         panelsTelemetry.addData("Camera calibration", calibLoaded ? "loaded from robot" : "using Panels values");
+        panelsTelemetry.addData("Drive", fieldDrive.isEnabled() ? "FIELD centric" : "ROBOT centric");
         panelsTelemetry.addData("Alliance", alliance);
         panelsTelemetry.addData("Cell mode", cellChoice);
         panelsTelemetry.addData("Aim offset deg", String.format("%.1f (D-pad %+.1f)", aimOffsetDeg, aimDeltaDeg));

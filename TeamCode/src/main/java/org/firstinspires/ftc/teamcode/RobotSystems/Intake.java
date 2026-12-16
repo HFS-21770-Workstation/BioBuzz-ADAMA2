@@ -9,9 +9,17 @@ public class Intake {
 
     Servo stopper;
 
+    Servo flowerRight;
+    Servo flowerLeft;
+
     public Intake(HardwareMap hardwareMap){
         intakeMotor = hardwareMap.dcMotor.get("intakeMotor");
         stopper = hardwareMap.servo.get("stopper");
+//        flowerRight = hardwareMap.servo.get("flowerRight");
+//        flowerLeft = hardwareMap.servo.get("flowerLeft");
+//        flowerLeft.setDirection(Servo.Direction.REVERSE);
+//        flowerRight.setPosition(0);
+//        flowerLeft.setPosition(0);
         stopper.setPosition(0);
     }
     public void startIntake(){

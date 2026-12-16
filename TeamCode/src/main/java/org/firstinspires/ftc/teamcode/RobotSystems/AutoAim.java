@@ -52,13 +52,6 @@ public class AutoAim {
         headingController.reset();
     }
 
-    /** Which CELL to aim at until the camera sees one (autonomous). */
-    public void setDefaultCell(HiveColor alliance, boolean audienceSide) {
-        aimX = HiveField.cellX(alliance);
-        aimY = HiveField.cellY(audienceSide);
-        lastCellAudience = audienceSide;
-    }
-
     /** Forget the camera correction (the position was just re-set with B). */
     public void clearCameraCorrection() {
         cameraCorrection = 0;

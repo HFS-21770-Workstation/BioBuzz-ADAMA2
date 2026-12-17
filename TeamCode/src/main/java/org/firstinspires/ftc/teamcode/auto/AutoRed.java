@@ -20,6 +20,7 @@ import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
 import org.firstinspires.ftc.teamcode.Util.FieldDrawer;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
+import org.firstinspires.ftc.teamcode.Util.PoseStorage;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -185,6 +186,7 @@ public class AutoRed extends LinearOpMode {
     /** Must run every loop, otherwise the robot does not move. */
     private void update() {
         follower.update();
+        PoseStorage.fieldPose = follower.pose(); // for the TeleOp
         drawer.drawPaths(follower.pose(), path1, path2, path3);
         telemetry.addData("x / y", "%.1f / %.1f", follower.pose().x(), follower.pose().y());
         telemetry.addData("Heading", Math.toDegrees(follower.pose().heading()));

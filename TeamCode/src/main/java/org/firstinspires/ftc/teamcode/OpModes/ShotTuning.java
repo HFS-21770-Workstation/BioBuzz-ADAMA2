@@ -4,6 +4,7 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.gamepad.PanelsGamepad;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
+import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
@@ -22,6 +23,7 @@ import org.firstinspires.ftc.teamcode.RobotSystems.HiveField;
 import org.firstinspires.ftc.teamcode.RobotSystems.HiveLocalizer;
 import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
+import org.firstinspires.ftc.teamcode.Util.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.Util.FieldDrawer;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -40,12 +42,13 @@ import java.util.Locale;
  * FIRST/shot_table.csv on the robot (kept between runs).
  *
  * Controls (gamepad1):
- *   Left stick / right stick - drive / turn,  RB (hold) - auto-aim
+ *   Left stick / right stick - drive (field-centric) / turn,  RB (hold) - auto-aim
  *   D-pad up/down - RPM +/- 100,  right/left trigger - RPM +/- 25
  *   D-pad left/right - move the aim left / right,  right stick click - reset aim
  *   Y - shooter on/off,  A - intake on/off,  X - stopper
  *   Left bumper - SAVE this distance + RPM,  Back - delete last saved
- *   B - hold still: set position from the camera
+ *   Circle (hold) - reverse intake
+ *   Left stick click - hold still: set position from the camera
  * Init: D-pad left = RED, right = BLUE.
  */
 @Configurable
@@ -66,6 +69,7 @@ public class ShotTuning extends OpMode {
     private HiveLocalizer localizer;
     private final AutoAim autoAim = new AutoAim();
     private FieldDrawer fieldDrawer;
+    private final FieldCentricDrive fieldDrive = new FieldCentricDrive();
     private TelemetryManager panels;
 
     private HiveColor alliance = HiveColor.RED;
@@ -109,6 +113,7 @@ public class ShotTuning extends OpMode {
         localizer.reset(new Pose(AutoAimConfig.startX, AutoAimConfig.startY,
                 Math.toRadians(AutoAimConfig.startHeadingDeg)));
         autoAim.reset(alliance);
+        fieldDrive.setForwardHeading(Math.toRadians(AutoAimConfig.startHeadingDeg));
     }
 
     @Override
@@ -119,7 +124,7 @@ public class ShotTuning extends OpMode {
         aprilTag.update();
         HiveTarget target = aprilTag.getCell(alliance, CellChoice.AUTO);
         double cellY = target != null ? HiveField.cellY(target.audienceSide) : 0;
-        localizer.update(target, HiveField.cellX(alliance), cellY, gp.b && !previous.b);
+        localizer.update(target, HiveField.cellX(alliance), cellY, gp.left_stick_button && !previous.left_stick_button);
         Pose pose = localizer.getPose();
         // D-pad sides: move the aim a few degrees
         if (gp.dpad_left && !previous.dpad_left) {
@@ -139,10 +144,13 @@ public class ShotTuning extends OpMode {
                 follower.velocity().omega);
 
         // ---------- drive (RB = auto-aim) ----------
-        double forward = -gp.left_stick_y;
-        double strafe = gp.left_stick_x;
+        // Same stick mapping as the TeleOp
+        DrivePowers drive = fieldDrive.drive(-gp.left_stick_x, gp.left_stick_y, gp.right_stick_x,
+                pose.heading(), 1.0);
+        double forward = drive.forward();
+        double strafe = drive.strafe();
         Double aimTurn = autoAim.turn(gp.right_bumper, follower, localizer, pose, forward, strafe);
-        follower.manual(forward, strafe, aimTurn != null ? aimTurn : gp.right_stick_x);
+        follower.manual(forward, strafe, aimTurn != null ? aimTurn : drive.turn());
         follower.update();
         localizer.recordPose();
         pose = localizer.getPose();
@@ -167,10 +175,11 @@ public class ShotTuning extends OpMode {
         rpm = Math.max(0, rpm);
 
         if (gp.y && !previous.y) isShooter = !isShooter;
-        if (gp.a && !previous.a) {
-            isIntake = !isIntake;
-            if (isIntake) intake.startIntake(); else intake.stopIntake();
-        }
+        if (gp.a && !previous.a) isIntake = !isIntake;
+        // Holding circle (B) reverses the intake
+        if (gp.b) intake.reversIntake();
+        else if (isIntake) intake.startIntake();
+        else intake.stopIntake();
         if (gp.x && !previous.x) {
             isStopperOpen = !isStopperOpen;
             if (isStopperOpen) intake.stopperOpen(); else intake.stopperClose();

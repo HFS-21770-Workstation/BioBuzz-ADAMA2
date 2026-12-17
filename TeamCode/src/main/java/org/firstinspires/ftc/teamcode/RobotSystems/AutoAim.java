@@ -13,10 +13,8 @@ import org.firstinspires.ftc.teamcode.Util.HiveColor;
 /**
  * Turns the SHOOTER side toward our HIVE CELL.
  *
- * Where to point: once the localizer is locked, from the (smoothed) field
- * pose to the CELL's field point; that doesn't jump with camera noise and
- * keeps working when the camera loses the tags. Before the first lock, from
- * the camera bearing, low-pass filtered.
+ * Where to point: while the camera sees the tags, straight at them (smoothed).
+ * When it doesn't, from the field pose to the CELL's field point.
  *
  * How to turn: Pedro's headingLock, plus a small minimum push that ramps in
  * with the error, and a deadband where the turn is exactly 0. This stops the
@@ -72,18 +70,26 @@ public class AutoAim {
         double trim = Math.toRadians(aimOffsetDeg);
         double shooter = Math.toRadians(AutoAimConfig.shooterAngleDeg);
 
-        if (target != null && !localized) {
-            // Not locked yet: camera bearing, smoothed so noise doesn't steer
+        boolean useCamera = target != null && (AutoAimConfig.aimCameraFirst || !localized);
+        if (useCamera) {
+            // Aim at what the camera sees. While turning fast the image is late,
+            // so keep the previous direction (it is a field heading, still valid).
+            boolean turningFast = desiredHeading != null && Math.abs(Math.toDegrees(turnRateRad))
+                    > AutoAimConfig.aimCameraMaxTurnDegPerSec;
             double fromCamera = AprilTagSystem.wrap(
                     pose.heading() + Math.toRadians(target.bearingDeg) + trim - shooter);
             if (desiredHeading == null) {
                 desiredHeading = fromCamera;
-            } else {
+            } else if (!turningFast) {
                 double a = AutoAimConfig.aimCameraSmoothing;
                 desiredHeading = AprilTagSystem.wrap(desiredHeading
                         + a * AprilTagSystem.wrap(fromCamera - desiredHeading));
             }
             source = "camera";
+            lastCameraNanos = System.nanoTime();
+        } else if (AutoAimConfig.aimCameraFirst && desiredHeading != null
+                && System.nanoTime() - lastCameraNanos < AutoAimConfig.aimCameraHoldMs * 1_000_000L) {
+            source = "camera (held)"; // tags lost for a moment: don't jump
         } else if (localized || (AutoAimConfig.odometryFallback && seenCell)) {
             double toCell = Math.atan2(aimY - pose.y(), aimX - pose.x());
             updateCameraCorrection(target, pose, toCell, turnRateRad);

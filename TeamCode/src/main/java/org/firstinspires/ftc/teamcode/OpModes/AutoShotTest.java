@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.OpModes;
 import com.bylazar.gamepad.PanelsGamepad;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
+import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
@@ -19,9 +20,9 @@ import org.firstinspires.ftc.teamcode.RobotSystems.HiveField;
 import org.firstinspires.ftc.teamcode.RobotSystems.HiveLocalizer;
 import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
+import org.firstinspires.ftc.teamcode.Util.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
 import org.firstinspires.ftc.teamcode.Util.ShotDistance;
-import org.firstinspires.ftc.teamcode.Util.ShotTable;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import java.util.ArrayList;
@@ -29,14 +30,15 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Checks the distance-based shooter: the RPM comes from the table, you shoot
- * and mark each shot, and the log shows where the table needs fixing.
+ * Checks the distance-based shooter: the RPM comes from Shooter.rpmForDistance, you shoot
+ * and mark each shot, and the log shows where the measurements need fixing.
  *
  * Controls (gamepad1):
- *   Sticks - drive,  RB (hold) - auto-aim
+ *   Sticks - drive (field-centric),  RB (hold) - auto-aim
  *   Y - shooter on/off,  A - intake on/off,  X - stopper
  *   After each shot: D-pad up = went IN, down = SHORT, right = LONG
- *   Back - delete the last mark,  B - set position from the camera
+ *   Back - delete the last mark,  Circle (hold) - reverse intake
+ *   Left stick click - set position from the camera
  * Init: D-pad left = RED, right = BLUE.
  */
 @TeleOp(name = "Auto Shot Test")
@@ -50,6 +52,7 @@ public class AutoShotTest extends OpMode {
     private final AutoAim autoAim = new AutoAim();
     private final ShotDistance shotDistance = new ShotDistance();
     private TelemetryManager panels;
+    private final FieldCentricDrive fieldDrive = new FieldCentricDrive();
 
     private HiveColor alliance = HiveColor.RED;
     private boolean isShooter = false, isIntake = false, isStopperOpen = false;
@@ -86,6 +89,7 @@ public class AutoShotTest extends OpMode {
         localizer.reset(new Pose(AutoAimConfig.startX, AutoAimConfig.startY,
                 Math.toRadians(AutoAimConfig.startHeadingDeg)));
         autoAim.reset(alliance);
+        fieldDrive.setForwardHeading(Math.toRadians(AutoAimConfig.startHeadingDeg));
     }
 
     @Override
@@ -96,28 +100,32 @@ public class AutoShotTest extends OpMode {
         aprilTag.update();
         HiveTarget target = aprilTag.getCell(alliance, CellChoice.AUTO);
         double cellY = target != null ? HiveField.cellY(target.audienceSide) : 0;
-        localizer.update(target, HiveField.cellX(alliance), cellY, gp.b && !previous.b);
+        localizer.update(target, HiveField.cellX(alliance), cellY, gp.left_stick_button && !previous.left_stick_button);
         Pose pose = localizer.getPose();
         autoAim.update(target, alliance, pose, localizer.isLocked(), AutoAimConfig.txOffsetDeg,
                 follower.velocity().omega);
 
-        double forward = -gp.left_stick_y;
-        double strafe = gp.left_stick_x;
+        // Same stick mapping as the TeleOp
+        DrivePowers drive = fieldDrive.drive(-gp.left_stick_x, gp.left_stick_y, gp.right_stick_x,
+                pose.heading(), 1.0);
+        double forward = drive.forward();
+        double strafe = drive.strafe();
         Double aimTurn = autoAim.turn(gp.right_bumper, follower, localizer, pose, forward, strafe);
-        follower.manual(forward, strafe, aimTurn != null ? aimTurn : gp.right_stick_x);
+        follower.manual(forward, strafe, aimTurn != null ? aimTurn : drive.turn());
         follower.update();
         localizer.recordPose();
         pose = localizer.getPose();
 
         // RPM from the distance table
         Double distance = shotDistance.update(target, autoAim, pose);
-        double rpm = distance != null ? ShotTable.rpmFor(distance) : AutoAimConfig.shooterRPM;
+        double rpm = distance != null ? Shooter.rpmForDistance(distance) : AutoAimConfig.shooterRPM;
 
         if (gp.y && !previous.y) isShooter = !isShooter;
-        if (gp.a && !previous.a) {
-            isIntake = !isIntake;
-            if (isIntake) intake.startIntake(); else intake.stopIntake();
-        }
+        if (gp.a && !previous.a) isIntake = !isIntake;
+        // Holding circle (B) reverses the intake; the shooter keeps the intake on
+        if (gp.b) intake.reversIntake();
+        else if (isIntake || isShooter) intake.startIntake();
+        else intake.stopIntake();
         if (gp.x && !previous.x) {
             isStopperOpen = !isStopperOpen;
             if (isStopperOpen) intake.stopperOpen(); else intake.stopperClose();
@@ -144,7 +152,7 @@ public class AutoShotTest extends OpMode {
         panels.addData("Distance", distance == null ? "look at a CELL first"
                 : String.format(Locale.US, "%.1f in (%.0f cm) from %s",
                 distance, distance * 2.54, shotDistance.getSource()));
-        panels.addData("RPM from table", String.format(Locale.US, "%.0f", rpm));
+        panels.addData("RPM from polynomial", String.format(Locale.US, "%.0f", rpm));
         panels.addData("RPM left / right", String.format(Locale.US, "%.0f / %.0f",
                 shooter.getVelocityLeft(), shooter.getVelocityRight()));
         panels.addData("At speed / aimed", atSpeed + " / " + aimed);

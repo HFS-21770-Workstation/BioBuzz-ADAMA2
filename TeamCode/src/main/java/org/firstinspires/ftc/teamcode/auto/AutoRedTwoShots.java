@@ -20,7 +20,6 @@ import org.firstinspires.ftc.teamcode.RobotSystems.Intake;
 import org.firstinspires.ftc.teamcode.RobotSystems.Shooter;
 import org.firstinspires.ftc.teamcode.Util.FieldDrawer;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
-import org.firstinspires.ftc.teamcode.Util.ShotTable;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -153,7 +152,7 @@ public class AutoRedTwoShots extends LinearOpMode {
         follower.hold(spot);
 
         double distance = shootDistanceIn;
-        double rpm = ShotTable.rpmFor(distance);
+        double rpm = Shooter.rpmForDistance(distance);
         boolean cameraSaw = false;
 
         // Step 1: open the stopper only when the shooter is at speed, the robot is at
@@ -167,7 +166,7 @@ public class AutoRedTwoShots extends LinearOpMode {
                 distance = cameraSaw ? distance + 0.3 * (target.distanceIn - distance) : target.distanceIn;
                 cameraSaw = true;
             }
-            rpm = ShotTable.rpmFor(distance);
+            rpm = Shooter.rpmForDistance(distance);
             shooter.setRPM(rpm);
             update();
 

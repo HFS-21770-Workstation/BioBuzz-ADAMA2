@@ -18,6 +18,10 @@ public class AutoAimConfig {
     // Inside this error the turn is exactly 0 (stops the final hunting)
     public static double aimDeadbandDeg = 0.75;
 
+    // true = while the camera sees the tags, aim straight at what it sees
+    // (no field model / Pedro position in the aim). false = old blended aim.
+    public static boolean aimCameraFirst = true;
+
     // Before localization locks, camera aim is low-pass filtered (0..1, lower = smoother)
     public static double aimCameraSmoothing = 0.3;
 
@@ -117,12 +121,8 @@ public class AutoAimConfig {
 
     // true = RPM from the distance table below, false = always shooterRPM
     public static boolean rpmByDistance = true;
-    // Distance to the CELL (inches) -> RPM. Measured with Shot Tuning (41-58 in).
-    public static double shotDist1 = 41.5, shotRpm1 = 1425;
-    public static double shotDist2 = 44.0, shotRpm2 = 1350;
-    public static double shotDist3 = 48.0, shotRpm3 = 1300;
-    public static double shotDist4 = 58.0, shotRpm4 = 1300;
-    // The curve's result is never outside these
+    // RPM by distance comes from the polynomial in RobotSystems/Shooter
+    // The result is never outside these
     public static double shotMinRPM = 1000, shotMaxRPM = 1800;
 
     // Used when no distance is known yet (or rpmByDistance = false)

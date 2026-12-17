@@ -24,7 +24,6 @@ import org.firstinspires.ftc.teamcode.Util.FieldCentricDrive;
 import org.firstinspires.ftc.teamcode.Util.FieldDrawer;
 import org.firstinspires.ftc.teamcode.Util.HiveColor;
 import org.firstinspires.ftc.teamcode.Util.ShotDistance;
-import org.firstinspires.ftc.teamcode.Util.ShotTable;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -35,7 +34,8 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   Left bumper - cycle CELL lock: auto / audience / far
  *   A - intake on/off, X - stopper, Y - shooter on/off (intake runs with it)
  *   Right stick click - field-centric on/off, Left stick click - current direction = forward
- *   B - hold still: average camera frames, set x, y and heading
+ *   Circle (hold) - reverse intake
+ *   Right trigger - hold still: average camera frames, set x, y and heading
  * Init: D-pad left = RED, right = BLUE.
  */
 @TeleOp(name = "BioBuzz TeleOp (Auto-Aim)")
@@ -114,7 +114,7 @@ public class AutoAimTeleOp extends OpMode {
 
         double cellX = HiveField.cellX(alliance);
         double cellY = target != null ? HiveField.cellY(target.audienceSide) : 0;
-        localizer.update(target, cellX, cellY, gp.b && !previous.b);
+        localizer.update(target, cellX, cellY, gp.right_trigger > 0.5 && previous.right_trigger <= 0.5);
         rumbleForSnap(localizer.getSnapEvent());
         if (localizer.getSnapEvent() == HiveLocalizer.SnapEvent.SNAPPED_FULL
                 || localizer.getSnapEvent() == HiveLocalizer.SnapEvent.SNAPPED_XY_ONLY) {
@@ -129,7 +129,8 @@ public class AutoAimTeleOp extends OpMode {
                 follower.velocity().omega);
 
         boolean aiming = gp.right_bumper;
-        DrivePowers drive = fieldDrive.drive(-gp.left_stick_y, gp.left_stick_x, gp.right_stick_x,
+        // Left stick axes are swapped on purpose: X drives what Y did, and Y what X did
+        DrivePowers drive = fieldDrive.drive(-gp.left_stick_x, gp.left_stick_y, gp.right_stick_x,
                 pose.heading(), 1.0);
         double forward = drive.forward();
         double strafe = drive.strafe();
@@ -143,7 +144,7 @@ public class AutoAimTeleOp extends OpMode {
         // ---------- Shooter ----------
         Double shotDistanceIn = shotDistance.update(target, autoAim, pose);
         double baseRPM = AutoAimConfig.rpmByDistance && shotDistanceIn != null
-                ? ShotTable.rpmFor(shotDistanceIn)
+                ? Shooter.rpmForDistance(shotDistanceIn)
                 : AutoAimConfig.shooterRPM;
         double targetRPM = Math.max(0, baseRPM + rpmDelta);
         if (isShooter) {
@@ -153,7 +154,10 @@ public class AutoAimTeleOp extends OpMode {
         }
 
         // Intake: on with A, and always on while the shooter is on
-        if (isIntake || isShooter) intake.startIntake(); else intake.stopIntake();
+        // Holding circle (B) reverses the intake, whatever else is on
+        if (gp.b) intake.reversIntake();
+        else if (isIntake || isShooter) intake.startIntake();
+        else intake.stopIntake();
 
         boolean atSpeed = isShooter && shooter.isAtSpeed(targetRPM, AutoAimConfig.rpmTolerancePercent);
         boolean aimed = aiming && autoAim.isOnTarget(pose) && atSpeed;
